@@ -1,6 +1,7 @@
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
 import { useSession } from './session';
 import { ClassesTeachers } from './pages/ClassesTeachers';
+import { DocumentTypes } from './pages/DocumentTypes';
 import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
 import { Holidays } from './pages/Holidays';
 import { Register } from './pages/Register';
@@ -31,6 +32,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {isAdmin && <NavLink to="/settings/classes">Classes and teachers</NavLink>}
           {isAdmin && <NavLink to="/settings/holidays">Holidays</NavLink>}
           {isAdmin && <NavLink to="/settings/next-year">Next year</NavLink>}
+          {isAdmin && <NavLink to="/settings/papers">Admission papers</NavLink>}
           {(isAdmin || roles.includes('accountant')) && (
             <NavLink to="/settings/staff">Staff</NavLink>
           )}
@@ -200,6 +202,14 @@ export function App() {
             element={
               <Shell>
                 <StaffImport />
+              </Shell>
+            }
+          />
+          <Route
+            path="/settings/papers"
+            element={
+              <Shell>
+                <DocumentTypes />
               </Shell>
             }
           />
