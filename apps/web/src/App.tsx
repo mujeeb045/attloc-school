@@ -6,6 +6,7 @@ import { Register } from './pages/Register';
 import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
+import { StaffImport } from './pages/StaffImport';
 import { StudentImport } from './pages/StudentImport';
 import { AddStudent, StudentList, StudentProfilePage } from './pages/Students';
 
@@ -157,6 +158,14 @@ export function App() {
             element={
               <Shell>
                 <ClassesTeachers />
+              </Shell>
+            }
+          />
+          <Route
+            path="/settings/staff/import"
+            element={
+              <Shell>
+                <StaffImport />
               </Shell>
             }
           />

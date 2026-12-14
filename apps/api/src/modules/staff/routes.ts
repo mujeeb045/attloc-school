@@ -7,6 +7,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { loginFor as loginForMobile } from '../../logins.js';
 import { idParam, isoDate, name } from '../setup/common.js';
+import { registerStaffImport } from './import.js';
 
 /*
  * Staff list, invitations and deactivation (FR-ACC-05, CHG-06, pre-build review H4).
@@ -23,7 +24,7 @@ const roles = z
     message: 'A person can be Admin or Accountant, not both',
   });
 
-const createStaff = z
+export const createStaff = z
   .object({
     name: name(100),
     mobile: mobileSchema.optional(),
@@ -103,7 +104,75 @@ async function assertAnotherAdmin(tx: Tx, exceptMembershipId: string) {
   }
 }
 
+/** Add one staff member (with a membership if they sign in). Returns the staff_member id. */
+export async function addStaff(
+  tx: Tx,
+  req: FastifyRequest,
+  input: z.infer<typeof createStaff>,
+  userId: string | null,
+): Promise<string> {
+  let membershipId: string | null = null;
+  if (userId) {
+    const [existing] = await tx
+      .select()
+      .from(schoolMembership)
+      .where(eq(schoolMembership.userId, userId));
+    if (existing) {
+      const [taken] = await tx
+        .select({ id: staffMember.id })
+        .from(staffMember)
+        .where(and(eq(staffMember.membershipId, existing.id), eq(staffMember.status, 'active')));
+      if (taken) throw new AppError(409, 'exists', 'This person is already on the staff list.');
+      await tx
+        .update(schoolMembership)
+        .set({
+          roles: mergeRoles(existing.roles, input.roles),
+          canApproveAdmissions: input.canApproveAdmissions,
+          status: existing.status === 'deactivated' ? 'invited' : existing.status,
+          ...stamp(req, 'update'),
+        })
+        .where(eq(schoolMembership.id, existing.id));
+      membershipId = existing.id;
+    } else {
+      const [m] = await tx
+        .insert(schoolMembership)
+        .values({
+          schoolId: authOf(req).schoolId,
+          userId,
+          roles: input.roles,
+          canApproveAdmissions: input.canApproveAdmissions,
+          status: 'invited',
+          invitedBy: authOf(req).userId,
+          ...stamp(req, 'create'),
+        })
+        .returning({ id: schoolMembership.id });
+      membershipId = m!.id;
+    }
+  }
+  const [created] = await tx
+    .insert(staffMember)
+    .values({
+      schoolId: authOf(req).schoolId,
+      userId,
+      membershipId,
+      name: input.name,
+      mobile: input.mobile ?? null,
+      jobTitle: input.jobTitle ?? null,
+      dateOfJoining: input.dateOfJoining ?? null,
+      ...stamp(req, 'create'),
+    })
+    .returning({ id: staffMember.id });
+  await audit(tx, req, 'create', 'staff_member', created!.id, {
+    name: input.name,
+    roles: input.roles,
+    jobTitle: input.jobTitle,
+  });
+  return created!.id;
+}
+
 export async function staffRoutes(app: FastifyInstance): Promise<void> {
+  registerStaffImport(app);
+
   const loginFor = (mobile: string, displayName: string, req: FastifyRequest) =>
     loginForMobile(app, req, mobile, displayName);
 
@@ -140,65 +209,8 @@ export async function staffRoutes(app: FastifyInstance): Promise<void> {
     const userId = input.roles.length > 0 ? await loginFor(input.mobile!, input.name, req) : null;
 
     const row = await inSchool(app, req, async (tx) => {
-      let membershipId: string | null = null;
-      if (userId) {
-        const [existing] = await tx
-          .select()
-          .from(schoolMembership)
-          .where(eq(schoolMembership.userId, userId));
-        if (existing) {
-          const [taken] = await tx
-            .select({ id: staffMember.id })
-            .from(staffMember)
-            .where(
-              and(eq(staffMember.membershipId, existing.id), eq(staffMember.status, 'active')),
-            );
-          if (taken) throw new AppError(409, 'exists', 'This person is already on the staff list.');
-          await tx
-            .update(schoolMembership)
-            .set({
-              roles: mergeRoles(existing.roles, input.roles),
-              canApproveAdmissions: input.canApproveAdmissions,
-              status: existing.status === 'deactivated' ? 'invited' : existing.status,
-              ...stamp(req, 'update'),
-            })
-            .where(eq(schoolMembership.id, existing.id));
-          membershipId = existing.id;
-        } else {
-          const [m] = await tx
-            .insert(schoolMembership)
-            .values({
-              schoolId: authOf(req).schoolId,
-              userId,
-              roles: input.roles,
-              canApproveAdmissions: input.canApproveAdmissions,
-              status: 'invited',
-              invitedBy: authOf(req).userId,
-              ...stamp(req, 'create'),
-            })
-            .returning({ id: schoolMembership.id });
-          membershipId = m!.id;
-        }
-      }
-      const [created] = await tx
-        .insert(staffMember)
-        .values({
-          schoolId: authOf(req).schoolId,
-          userId,
-          membershipId,
-          name: input.name,
-          mobile: input.mobile ?? null,
-          jobTitle: input.jobTitle ?? null,
-          dateOfJoining: input.dateOfJoining ?? null,
-          ...stamp(req, 'create'),
-        })
-        .returning({ id: staffMember.id });
-      await audit(tx, req, 'create', 'staff_member', created!.id, {
-        name: input.name,
-        roles: input.roles,
-        jobTitle: input.jobTitle,
-      });
-      return findStaff(tx, created!.id);
+      const id = await addStaff(tx, req, input, userId);
+      return findStaff(tx, id);
     });
     return reply.code(201).send(row);
   });

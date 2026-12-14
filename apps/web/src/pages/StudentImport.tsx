@@ -1,14 +1,22 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
-import { excelDate, readSheetFile, type Cell, type Sheet } from '../lib/sheet';
+import {
+  CheckHeadline,
+  ErrorTable,
+  FilePicker,
+  MappingTable,
+  useImportSheet,
+  type CheckSummary,
+  type FieldDef,
+} from './ImportParts';
 
 /*
  * Import students from Excel (FR-STU-03): pick a file, match its columns to Attloc fields,
  * check it, then import. Nothing is saved until every row is right.
  */
 
-const FIELDS: { key: string; label: string; names: string[] }[] = [
+export const STUDENT_FIELDS: FieldDef[] = [
   {
     key: 'admissionNo',
     label: 'Admission no.',
@@ -29,7 +37,7 @@ const FIELDS: { key: string; label: string; names: string[] }[] = [
   },
   { key: 'firstName', label: 'First name', names: ['first name'] },
   { key: 'lastName', label: 'Last name', names: ['last name', 'surname'] },
-  { key: 'dob', label: 'Date of birth', names: ['dob', 'date of birth', 'birth date'] },
+  { key: 'dob', label: 'Date of birth', names: ['dob', 'date of birth', 'birth date'], date: true },
   { key: 'gender', label: 'Gender', names: ['gender', 'sex', 'boy/girl'] },
   { key: 'className', label: 'Class', names: ['class', 'std', 'standard', 'grade'] },
   { key: 'sectionName', label: 'Section', names: ['section', 'sec', 'div', 'division'] },
@@ -74,92 +82,32 @@ const FIELDS: { key: string; label: string; names: string[] }[] = [
   },
 ];
 
-const DATE_FIELDS = new Set(['dob', 'admittedOn']);
-
-const normalise = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/['’.]/g, '')
-    .replace(/[_\-:]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-/** Best guess for each column from its heading; each field is used once. */
-export function guessMapping(headers: string[]): string[] {
-  const used = new Set<string>();
-  return headers.map((h) => {
-    const key = normalise(h);
-    const field = FIELDS.find((f) => !used.has(f.key) && f.names.includes(key));
-    if (!field) return '';
-    used.add(field.key);
-    return field.key;
-  });
-}
-
-function cellText(value: Cell | undefined, field: string): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === 'number') return DATE_FIELDS.has(field) ? excelDate(value) : String(value);
-  return value.trim() === '' ? null : value;
-}
-
-interface CheckResult {
-  total: number;
-  valid: number;
-  errors: { row: number; messages: string[] }[];
-  errorCount: number;
+interface CheckResult extends CheckSummary {
   classes: {
     name: string;
     status: 'found' | 'suggested' | 'new';
     suggestion?: { id: string; name: string };
   }[];
   newSections: { className: string; sectionName: string }[];
-  imported: number;
 }
 
 export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
   const navigate = useNavigate();
-  const [fileName, setFileName] = useState('');
-  const [sheet, setSheet] = useState<Sheet>([]);
-  const [mapping, setMapping] = useState<string[]>([]);
+  const sheet = useImportSheet(STUDENT_FIELDS);
   const [result, setResult] = useState<CheckResult>();
   const [useSuggestion, setUseSuggestion] = useState<Record<string, boolean>>({});
   const [createMissing, setCreateMissing] = useState(isAdmin);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const headers = (sheet[0] ?? []).map((h) => String(h ?? ''));
-  const data = sheet.slice(1);
-
-  async function pick(file: File | undefined) {
-    if (!file) return;
-    setError('');
-    setResult(undefined);
-    try {
-      const rows = await readSheetFile(file);
-      if (rows.length < 2)
-        throw new Error('The file needs a heading row and at least one student.');
-      setFileName(file.name);
-      setSheet(rows);
-      setMapping(guessMapping(rows[0]!.map((h) => String(h ?? ''))));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not read this file.');
-    }
-  }
-
   function payload() {
-    const rows = data.map((cells, i) => ({
-      row: i + 2,
-      values: Object.fromEntries(
-        mapping.flatMap((field, col) => (field ? [[field, cellText(cells[col], field)]] : [])),
-      ),
-    }));
     const classChoices: Record<string, string> = {};
     for (const c of result?.classes ?? []) {
       if (c.status === 'suggested') {
         classChoices[c.name] = useSuggestion[c.name] === false ? 'new' : c.suggestion!.id;
       }
     }
-    return { rows, classChoices, createMissing: isAdmin && createMissing };
+    return { rows: sheet.rows(), classChoices, createMissing: isAdmin && createMissing };
   }
 
   async function send(commit: boolean) {
@@ -183,7 +131,7 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
     }
   }
 
-  const mapped = new Set(mapping.filter(Boolean));
+  const { mapped } = sheet;
   const hasName = mapped.has('fullName') || mapped.has('firstName');
   const hasClass = mapped.has('className');
   const hasMobile = ['fatherMobile', 'motherMobile', 'guardianMobile'].some((f) => mapped.has(f));
@@ -200,64 +148,23 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
         Use your existing Excel sheet (.xlsx) or a .csv file. The first row should have column
         headings. You need at least the student’s name, class and one parent mobile number.
       </div>
-      <div className="field">
-        <label htmlFor="file">File</label>
-        <input
-          id="file"
-          type="file"
-          accept=".xlsx,.csv"
-          onChange={(e) => void pick(e.target.files?.[0])}
-        />
-      </div>
+      <FilePicker
+        onPick={(f) => {
+          setResult(undefined);
+          void sheet.pick(f);
+        }}
+      />
 
-      {headers.length > 0 && (
+      {sheet.headers.length > 0 && (
         <>
-          <h2>
-            Match the columns ({data.length} rows in {fileName})
-          </h2>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  {headers.map((h, col) => (
-                    <th key={col} style={{ minWidth: 150 }}>
-                      <div>{h || `Column ${col + 1}`}</div>
-                      <select
-                        aria-label={`Column ${h || col + 1}`}
-                        value={mapping[col] ?? ''}
-                        onChange={(e) => {
-                          setMapping(mapping.map((m, j) => (j === col ? e.target.value : m)));
-                          setResult(undefined);
-                        }}
-                      >
-                        <option value="">Do not import</option>
-                        {FIELDS.map((f) => (
-                          <option
-                            key={f.key}
-                            value={f.key}
-                            disabled={mapping.includes(f.key) && mapping[col] !== f.key}
-                          >
-                            {f.label}
-                          </option>
-                        ))}
-                      </select>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.slice(0, 5).map((cells, i) => (
-                  <tr key={i}>
-                    {headers.map((_h, col) => (
-                      <td key={col} style={mapping[col] ? undefined : { color: 'var(--muted)' }}>
-                        {cellText(cells[col], mapping[col] ?? '') ?? ''}
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <MappingTable
+            fields={STUDENT_FIELDS}
+            sheet={sheet}
+            onChange={(m) => {
+              sheet.setMapping(m);
+              setResult(undefined);
+            }}
+          />
           {!(hasName && hasClass && hasMobile) && (
             <div className="hint">
               Still to match:{' '}
@@ -282,11 +189,7 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
       {result && (
         <>
           <h2>Check result</h2>
-          <div>
-            {result.valid} of {result.total} students are ready.
-            {result.errorCount > 0 &&
-              ` ${result.errorCount} ${result.errorCount === 1 ? 'row needs' : 'rows need'} fixing: correct the file, choose it again, and check. Nothing is imported until every row is right.`}
-          </div>
+          <CheckHeadline result={result} noun="students" />
           {suggested.map((c) => (
             <label className="check" key={c.name}>
               <input
@@ -311,26 +214,7 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
               ].join(', ')}
             </label>
           )}
-          {result.errors.length > 0 && (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Row</th>
-                    <th>What to fix</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.errors.map((e) => (
-                    <tr key={e.row}>
-                      <td>{e.row}</td>
-                      <td>{e.messages.join('; ')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <ErrorTable errors={result.errors} />
           <div className="actions">
             <button className="secondary" disabled={busy} onClick={() => void send(false)}>
               Check again
@@ -345,9 +229,9 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
           </div>
         </>
       )}
-      {error && (
+      {(error || sheet.readError) && (
         <div className="error" role="alert">
-          {error}
+          {error || sheet.readError}
         </div>
       )}
     </div>

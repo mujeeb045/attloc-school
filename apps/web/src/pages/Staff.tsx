@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 import { api, errorText } from '../api';
 
 interface StaffRow {
@@ -85,7 +86,10 @@ export function Staff({ canEdit, myMembershipId }: { canEdit: boolean; myMembers
 
   return (
     <div className="card">
-      <h1>Staff</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1>Staff</h1>
+        {canEdit && <Link to="/settings/staff/import">Import from Excel</Link>}
+      </div>
       <div className="hint">
         Staff with a role sign in with an SMS code to their mobile the first time, then their own
         PIN. Drivers, ayahs and others without a login are kept as records for attendance and leave.
