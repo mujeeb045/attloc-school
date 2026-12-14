@@ -291,6 +291,26 @@ describe('late fees (FR-FEE-04)', () => {
   });
 });
 
+describe('optional fees such as transport', () => {
+  it('bills only from the month the student opts in, and stops later instalments', async () => {
+    const before = (await fees(asha)).balancePaise;
+    const on = await call(accountant, 'POST', `/students/${asha}/fee-options`, {
+      feeHeadId: transport,
+      fromDate: '2026-04-01',
+    });
+    expect(on.statusCode).toBe(201);
+    // The structure has one transport instalment (April, ₹1,500).
+    expect(on.json().balancePaise).toBe(before + 150_000);
+    expect(on.json().options).toEqual([
+      expect.objectContaining({ headName: 'Transport fee', toDate: null }),
+    ]);
+    const stop = await call(accountant, 'POST', `/fee-options/${on.json().options[0].id}/stop`, {
+      toDate: '2026-04-05',
+    });
+    expect(stop.json().balancePaise).toBe(before);
+  });
+});
+
 describe('fee reports (FR-FEE-09)', () => {
   it('totals collection by mode, leaving cancelled receipts out of the total', async () => {
     const r = (

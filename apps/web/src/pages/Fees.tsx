@@ -48,6 +48,14 @@ export interface StudentFeesData {
     reason: string;
     status: string;
   }[];
+  options: {
+    id: string;
+    feeHeadId: string;
+    headName: string;
+    fromDate: string;
+    toDate: string | null;
+    yearLabel: string;
+  }[];
 }
 
 const rupees = (p: number) => formatRupees(p);
@@ -373,6 +381,8 @@ export function StudentFees({ studentId }: { studentId: string }) {
         </>
       )}
 
+      <OptionalFees f={f} studentId={studentId} busy={busy} run={run} />
+
       <button className="link" onClick={() => setShowLedger(!showLedger)}>
         {showLedger ? 'Hide ledger' : 'Show ledger'}
       </button>
@@ -403,6 +413,109 @@ export function StudentFees({ studentId }: { studentId: string }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Optional fees such as transport: on from a date, stopped from a date. */
+function OptionalFees({
+  f,
+  studentId,
+  busy,
+  run,
+}: {
+  f: StudentFeesData;
+  studentId: string;
+  busy: boolean;
+  run: (fn: () => Promise<StudentFeesData>) => Promise<boolean>;
+}) {
+  const [heads, setHeads] = useState<{ id: string; name: string; status: string }[]>([]);
+  const [add, setAdd] = useState({ feeHeadId: '', fromDate: todayIst() });
+  const [stopDate, setStopDate] = useState(todayIst());
+  useEffect(() => {
+    api<{ id: string; name: string; status: string; kind: string }[]>('GET', '/v1/fee-heads')
+      .then((hs) => {
+        const usable = hs.filter((h) => h.status === 'active' && h.kind !== 'tuition');
+        setHeads(usable);
+        setAdd((a) => ({
+          ...a,
+          feeHeadId: usable.find((h) => h.kind === 'transport')?.id ?? usable[0]?.id ?? '',
+        }));
+      })
+      .catch(() => undefined);
+  }, []);
+  return (
+    <>
+      <h2>Optional fees</h2>
+      <div className="hint">
+        For fees only some students pay, such as transport. Set them as &quot;Only students who opt
+        in&quot; in the fee structure.
+      </div>
+      {f.options.length > 0 && (
+        <ul>
+          {f.options.map((o) => (
+            <li key={o.id}>
+              {o.headName} from {formatDate(o.fromDate)}
+              {o.toDate ? ` to ${formatDate(o.toDate)}` : ''} ({o.yearLabel})
+              {!o.toDate && (
+                <>
+                  {' · stop after '}
+                  <input
+                    type="date"
+                    aria-label={`Stop ${o.headName} after`}
+                    value={stopDate}
+                    onChange={(e) => setStopDate(e.target.value)}
+                    style={{ maxWidth: 170 }}
+                  />{' '}
+                  <button
+                    className="link"
+                    disabled={busy}
+                    onClick={() =>
+                      void run(() =>
+                        api('POST', `/v1/fee-options/${o.id}/stop`, { toDate: stopDate }),
+                      )
+                    }
+                  >
+                    Stop
+                  </button>
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row">
+        <div className="field">
+          <label htmlFor="opt-head">Fee</label>
+          <select
+            id="opt-head"
+            value={add.feeHeadId}
+            onChange={(e) => setAdd({ ...add, feeHeadId: e.target.value })}
+          >
+            {heads.map((h) => (
+              <option key={h.id} value={h.id}>
+                {h.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="opt-from">From</label>
+          <input
+            id="opt-from"
+            type="date"
+            value={add.fromDate}
+            onChange={(e) => setAdd({ ...add, fromDate: e.target.value })}
+          />
+        </div>
+        <button
+          className="secondary"
+          disabled={busy || !add.feeHeadId}
+          onClick={() => void run(() => api('POST', `/v1/students/${studentId}/fee-options`, add))}
+        >
+          Start this fee
+        </button>
+      </div>
+    </>
   );
 }
 

@@ -4,8 +4,13 @@ import {
   academicYear,
   and,
   asc,
+  cancelUnpaidDues,
   concession,
+  createDuesForStudent,
   desc,
+  feeHead,
+  feeStructureItem,
+  gt,
   dueStatusFor,
   enrolment,
   eq,
@@ -23,6 +28,7 @@ import {
   sql,
   student,
   studentDue,
+  studentFeeOption,
   studentGuardian,
   type Tx,
 } from '@attloc/db';
@@ -179,6 +185,20 @@ export async function studentFees(tx: Tx, studentId: string) {
     .innerJoin(studentDue, eq(studentDue.id, concession.studentDueId))
     .where(eq(concession.studentId, studentId))
     .orderBy(desc(concession.createdAt));
+  const options = await tx
+    .select({
+      id: studentFeeOption.id,
+      feeHeadId: studentFeeOption.feeHeadId,
+      headName: feeHead.name,
+      fromDate: studentFeeOption.fromDate,
+      toDate: studentFeeOption.toDate,
+      yearLabel: academicYear.label,
+    })
+    .from(studentFeeOption)
+    .innerJoin(feeHead, eq(feeHead.id, studentFeeOption.feeHeadId))
+    .innerJoin(academicYear, eq(academicYear.id, studentFeeOption.academicYearId))
+    .where(eq(studentFeeOption.studentId, studentId))
+    .orderBy(asc(studentFeeOption.fromDate));
   const today = todayIst();
   const open = dues.filter((d) => d.status === 'open' || d.status === 'part_paid');
   return {
@@ -193,6 +213,7 @@ export async function studentFees(tx: Tx, studentId: string) {
     ledger,
     payments,
     concessions,
+    options,
   };
 }
 
@@ -490,6 +511,100 @@ export function registerPayments(app: FastifyInstance) {
       return studentFees(tx, due.studentId);
     });
     return reply.code(201).send(out);
+  });
+
+  /** Start an optional fee such as transport for a student (FR-FEE-02, applies_to opted_in). */
+  app.post('/students/:id/fee-options', { preHandler: OFFICE }, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const input = z.object({ feeHeadId: z.uuid(), fromDate: isoDate }).parse(req.body);
+    const out = await inSchool(app, req, async (tx) => {
+      const { schoolId, userId } = authOf(req);
+      const [place] = await tx
+        .select()
+        .from(enrolment)
+        .innerJoin(academicYear, eq(academicYear.id, enrolment.academicYearId))
+        .where(and(eq(enrolment.studentId, id), inArray(enrolment.status, ['active', 'joining'])))
+        .orderBy(desc(academicYear.startsOn))
+        .limit(1);
+      if (!place) throw badRequest('This student is not in a class this year.');
+      const year = place.academic_year;
+      if (input.fromDate > year.endsOn) throw badRequest(`Choose a date in ${year.label}.`);
+      const [open] = await tx
+        .select({ id: studentFeeOption.id })
+        .from(studentFeeOption)
+        .where(
+          and(
+            eq(studentFeeOption.studentId, id),
+            eq(studentFeeOption.feeHeadId, input.feeHeadId),
+            eq(studentFeeOption.academicYearId, year.id),
+            sql`${studentFeeOption.toDate} is null`,
+          ),
+        );
+      if (open) throw badRequest('This fee is already on for the student.');
+      const [row] = await tx
+        .insert(studentFeeOption)
+        .values({
+          schoolId,
+          studentId: id,
+          academicYearId: year.id,
+          feeHeadId: input.feeHeadId,
+          fromDate: input.fromDate < year.startsOn ? year.startsOn : input.fromDate,
+          ...stamp(req, 'create'),
+        })
+        .returning();
+      const made = await createDuesForStudent(tx, {
+        schoolId,
+        studentId: id,
+        academicYearId: year.id,
+        classId: place.enrolment.classId,
+        joining: place.enrolment.status === 'joining',
+        actorUserId: userId,
+        today: todayIst(),
+      });
+      await audit(tx, req, 'create', 'student_fee_option', row!.id, {
+        ...input,
+        dues: made.length,
+      });
+      return studentFees(tx, id);
+    });
+    return reply.code(201).send(out);
+  });
+
+  /** Stop an optional fee: unpaid instalments due after the stop date are cancelled. */
+  app.post('/fee-options/:id/stop', { preHandler: OFFICE }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { toDate } = z.object({ toDate: isoDate }).parse(req.body);
+    return inSchool(app, req, async (tx) => {
+      const [o] = await tx.select().from(studentFeeOption).where(eq(studentFeeOption.id, id));
+      if (!o) throw notFound('Optional fee');
+      if (toDate < o.fromDate) throw badRequest('The stop date is before it started.');
+      await tx
+        .update(studentFeeOption)
+        .set({ toDate, ...stamp(req, 'update') })
+        .where(eq(studentFeeOption.id, id));
+      const later = await tx
+        .select({ id: studentDue.id })
+        .from(studentDue)
+        .innerJoin(feeStructureItem, eq(feeStructureItem.id, studentDue.feeStructureItemId))
+        .where(
+          and(
+            eq(studentDue.studentId, o.studentId),
+            eq(studentDue.feeHeadId, o.feeHeadId),
+            eq(studentDue.academicYearId, o.academicYearId),
+            eq(feeStructureItem.appliesTo, 'opted_in'),
+            gt(studentDue.dueOn, toDate),
+          ),
+        );
+      const { cancelled, blocked } = await cancelUnpaidDues(
+        tx,
+        later.map((d) => d.id),
+        'optional fee stopped',
+        authOf(req).userId,
+        todayIst(),
+      );
+      await audit(tx, req, 'update', 'student_fee_option', id, { toDate, cancelled, blocked });
+      return studentFees(tx, o.studentId);
+    });
   });
 
   /** Waive a due's late fee with a reason; it is not charged again on that due. */
