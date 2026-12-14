@@ -162,4 +162,17 @@ describe('year rollover (FR-SET-06)', () => {
     const o = (await call(admin, 'GET', '/rollover')).json();
     expect(o.rollover).toMatchObject({ status: 'started', canUndo: true });
   });
+
+  it("copies this year's sections into the next year, skipping ones that exist", async () => {
+    const y3 = (await call(admin, 'POST', '/academic-years', { startYear: 2027 })).json().id;
+    await call(admin, 'POST', '/sections', { academicYearId: newYear, classId: c1, name: 'B' });
+    const res = await call(admin, 'POST', '/rollover/copy-sections', { toYearId: y3 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().copied).toBe(2);
+    const again = await call(admin, 'POST', '/rollover/copy-sections', { toYearId: y3 });
+    expect(again.json().copied).toBe(0);
+    expect(
+      (await call(accountant, 'POST', '/rollover/copy-sections', { toYearId: y3 })).statusCode,
+    ).toBe(403);
+  });
 });

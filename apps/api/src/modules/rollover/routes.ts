@@ -241,6 +241,38 @@ export async function rolloverRoutes(app: FastifyInstance): Promise<void> {
     });
   });
 
+  /** Copy this year's sections (names and capacity, not teachers) into the next year. */
+  app.post('/rollover/copy-sections', admin, async (req) => {
+    const { toYearId } = z.object({ toYearId: z.uuid() }).parse(req.body);
+    return inSchool(app, req, async (tx) => {
+      const from = await currentYear(tx);
+      const [to] = await tx.select().from(academicYear).where(eq(academicYear.id, toYearId));
+      if (!to || to.startsOn <= from.startsOn)
+        throw badRequest('Choose a year after the current one.');
+      const rows = await tx
+        .select({ classId: section.classId, name: section.name, capacity: section.capacity })
+        .from(section)
+        .innerJoin(schoolClass, eq(schoolClass.id, section.classId))
+        .where(and(eq(section.academicYearId, from.id), eq(schoolClass.status, 'active')));
+      const copied = rows.length
+        ? await tx
+            .insert(section)
+            .values(
+              rows.map((r) => ({
+                ...r,
+                schoolId: authOf(req).schoolId,
+                academicYearId: to.id,
+                ...stamp(req, 'create'),
+              })),
+            )
+            .onConflictDoNothing()
+            .returning({ id: section.id })
+        : [];
+      await audit(tx, req, 'create', 'section', to.id, { copiedFrom: from.id, n: copied.length });
+      return { copied: copied.length, overview: await overview(tx, req, to.id) };
+    });
+  });
+
   app.post('/rollover/undo', admin, async (req) => {
     return inSchool(app, req, async (tx) => {
       const [r] = await tx

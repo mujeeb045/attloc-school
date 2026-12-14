@@ -4,6 +4,7 @@ import { ClassesTeachers } from './pages/ClassesTeachers';
 import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
 import { Holidays } from './pages/Holidays';
 import { Register } from './pages/Register';
+import { Rollover } from './pages/Rollover';
 import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
@@ -29,6 +30,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {isAdmin && <NavLink to="/setup/profile">Setup</NavLink>}
           {isAdmin && <NavLink to="/settings/classes">Classes and teachers</NavLink>}
           {isAdmin && <NavLink to="/settings/holidays">Holidays</NavLink>}
+          {isAdmin && <NavLink to="/settings/next-year">Next year</NavLink>}
           {(isAdmin || roles.includes('accountant')) && (
             <NavLink to="/settings/staff">Staff</NavLink>
           )}
@@ -198,6 +200,14 @@ export function App() {
             element={
               <Shell>
                 <StaffImport />
+              </Shell>
+            }
+          />
+          <Route
+            path="/settings/next-year"
+            element={
+              <Shell>
+                <Rollover />
               </Shell>
             }
           />
