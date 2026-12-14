@@ -14,6 +14,7 @@ const app = buildApp({
   db: createDb(pool),
   platformDb: createDb(platformPool),
   authSecret: config.AUTH_SECRET,
+  dataKey: config.DATA_KEY,
   otpSender: new ConsoleOtpSender(),
   secureCookies: config.NODE_ENV !== 'development',
   logLevel: config.LOG_LEVEL,

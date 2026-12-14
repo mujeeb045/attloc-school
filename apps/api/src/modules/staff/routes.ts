@@ -1,10 +1,11 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { and, asc, eq, schoolMembership, sql, staffMember, userAccount, type Tx } from '@attloc/db';
+import { and, asc, eq, schoolMembership, sql, staffMember, type Tx } from '@attloc/db';
 import { mobileSchema } from '@attloc/shared';
 import { ADMIN, authOf, requireRole } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
+import { loginFor as loginForMobile } from '../../logins.js';
 import { idParam, isoDate, name } from '../setup/common.js';
 
 /*
@@ -103,29 +104,8 @@ async function assertAnotherAdmin(tx: Tx, exceptMembershipId: string) {
 }
 
 export async function staffRoutes(app: FastifyInstance): Promise<void> {
-  /** The login for a mobile, created if new. Logins are platform rows, so this uses that role. */
-  async function loginFor(mobile: string, displayName: string, req: FastifyRequest) {
-    const [existing] = await app.platformDb
-      .select({ id: userAccount.id, status: userAccount.status })
-      .from(userAccount)
-      .where(eq(userAccount.mobile, mobile));
-    if (existing) {
-      if (existing.status === 'disabled')
-        throw badRequest('This mobile number is blocked from Attloc.');
-      return existing.id;
-    }
-    const [created] = await app.platformDb
-      .insert(userAccount)
-      .values({ mobile, displayName, createdBy: authOf(req).userId })
-      .onConflictDoNothing()
-      .returning({ id: userAccount.id });
-    if (created) return created.id;
-    const [raced] = await app.platformDb
-      .select({ id: userAccount.id })
-      .from(userAccount)
-      .where(eq(userAccount.mobile, mobile));
-    return raced!.id;
-  }
+  const loginFor = (mobile: string, displayName: string, req: FastifyRequest) =>
+    loginForMobile(app, req, mobile, displayName);
 
   app.get('/staff', { preHandler: requireRole(['admin', 'accountant']) }, async (req) =>
     inSchool(app, req, (tx) =>

@@ -30,8 +30,9 @@ export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise
   const app = buildApp({
     db,
     platformDb: platform,
-    logLevel: 'silent',
+    logLevel: process.env.TEST_LOG ?? 'silent',
     authSecret: 'test-secret-'.padEnd(40, 'x'),
+    dataKey: 'test-data-key-'.padEnd(40, 'y'),
     otpSender: otp,
     secureCookies: false,
     now: () => new Date(Date.now() + offset),

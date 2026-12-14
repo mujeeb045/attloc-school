@@ -4,7 +4,11 @@ import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { MemoryOtpSender } from '../src/modules/auth/otp-sender.js';
 
-const secrets = { authSecret: 'x'.repeat(32), otpSender: new MemoryOtpSender() };
+const secrets = {
+  authSecret: 'x'.repeat(32),
+  dataKey: 'k'.repeat(32),
+  otpSender: new MemoryOtpSender(),
+};
 
 function fakeDb(ok: boolean): Db {
   return {
@@ -50,6 +54,7 @@ describe('loadConfig', () => {
       DATABASE_URL: 'postgres://a:b@localhost/x',
       PLATFORM_DATABASE_URL: 'postgres://c:d@localhost/x',
       AUTH_SECRET: 'y'.repeat(32),
+      DATA_KEY: 'z'.repeat(32),
     });
     expect(config.PORT).toBe(3000);
     expect(config.NODE_ENV).toBe('development');

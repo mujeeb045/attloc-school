@@ -1,17 +1,24 @@
 import { z } from 'zod';
 
-const envSchema = z.object({
-  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
-  HOST: z.string().default('0.0.0.0'),
-  PORT: z.coerce.number().int().positive().default(3000),
-  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  /** Login user that is a member of attloc_app (row-level security applies). */
-  DATABASE_URL: z.string().url(),
-  /** Login user that is a member of attloc_platform (Super Admin and sign-in lookups). */
-  PLATFORM_DATABASE_URL: z.string().url(),
-  /** Server secret for OTP hashes. Generate with: openssl rand -base64 48 */
-  AUTH_SECRET: z.string().min(32, 'AUTH_SECRET must be at least 32 characters'),
-});
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+    HOST: z.string().default('0.0.0.0'),
+    PORT: z.coerce.number().int().positive().default(3000),
+    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+    /** Login user that is a member of attloc_app (row-level security applies). */
+    DATABASE_URL: z.string().url(),
+    /** Login user that is a member of attloc_platform (Super Admin and sign-in lookups). */
+    PLATFORM_DATABASE_URL: z.string().url(),
+    /** Server secret for OTP hashes. Generate with: openssl rand -base64 48 */
+    AUTH_SECRET: z.string().min(32, 'AUTH_SECRET must be at least 32 characters'),
+    /** Separate key for encrypted fields (Aadhaar, health notes). Never reuse AUTH_SECRET. */
+    DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),
+  })
+  .refine((env) => env.DATA_KEY !== env.AUTH_SECRET, {
+    message: 'DATA_KEY must differ from AUTH_SECRET',
+    path: ['DATA_KEY'],
+  });
 
 export type Config = z.infer<typeof envSchema>;
 

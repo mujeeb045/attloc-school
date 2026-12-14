@@ -2,6 +2,7 @@ import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { sql, type Db } from '@attloc/db';
 import type { Authenticate } from './auth.js';
+import { FieldCipher } from './crypto.js';
 import { registerErrorHandler } from './errors.js';
 import { sessionAuthenticate } from './modules/auth/authenticate.js';
 import type { OtpSender } from './modules/auth/otp-sender.js';
@@ -9,6 +10,7 @@ import { authRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
 import { setupModule } from './modules/setup/index.js';
 import { staffRoutes } from './modules/staff/routes.js';
+import { studentRoutes } from './modules/students/routes.js';
 
 export interface AppDeps {
   /** Row-level-security bound database (attloc_app). */
@@ -17,6 +19,8 @@ export interface AppDeps {
   platformDb: Db;
   /** Server secret for OTP hashes, at least 32 characters. */
   authSecret: string;
+  /** Key for encrypted fields (Aadhaar, health notes), at least 32 characters. */
+  dataKey: string;
   otpSender: OtpSender;
   /** Mark cookies Secure (HTTPS only). On everywhere except local development and tests. */
   secureCookies?: boolean;
@@ -31,6 +35,7 @@ declare module 'fastify' {
   interface FastifyInstance {
     db: Db;
     platformDb: Db;
+    cipher: FieldCipher;
   }
 }
 
@@ -61,6 +66,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(cookie);
   app.decorate('db', deps.db);
   app.decorate('platformDb', deps.platformDb);
+  app.decorate('cipher', new FieldCipher(deps.dataKey));
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
   registerErrorHandler(app);
@@ -90,6 +96,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
   app.register(setupModule, { prefix: '/v1' });
   app.register(staffRoutes, { prefix: '/v1' });
+  app.register(studentRoutes, { prefix: '/v1' });
 
   return app;
 }
