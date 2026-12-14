@@ -1,11 +1,16 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import { sql, type Db } from '@attloc/db';
+import { notSignedIn, type Authenticate } from './auth.js';
+import { registerErrorHandler } from './errors.js';
+import { setupModule } from './modules/setup/index.js';
 
 export interface AppDeps {
   /** Row-level-security bound database (attloc_app). */
   db: Db;
   /** Cross-school database (attloc_platform). */
   platformDb: Db;
+  /** Who is calling. Sign-in (WBS 1.4.2) supplies the real one. */
+  authenticate?: Authenticate;
   logLevel?: string;
 }
 
@@ -38,6 +43,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.decorate('db', deps.db);
   app.decorate('platformDb', deps.platformDb);
+  app.decorateRequest('auth', null);
+  registerErrorHandler(app);
+
+  const authenticate = deps.authenticate ?? notSignedIn;
+  app.addHook('onRequest', async (req) => {
+    req.auth = await authenticate(req);
+  });
 
   /** Liveness: the process is up. */
   app.get('/health', async () => ({ status: 'ok' }));
@@ -52,6 +64,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       return reply.code(503).send({ status: 'unavailable' });
     }
   });
+
+  app.register(setupModule, { prefix: '/v1' });
 
   return app;
 }
