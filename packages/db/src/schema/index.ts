@@ -10,3 +10,4 @@ export * from './files.js';
 export * from './enquiry.js';
 export * from './rollover.js';
 export * from './fees.js';
+export * from './attendance.js';

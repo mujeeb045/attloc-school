@@ -141,6 +141,20 @@
       "when": 1797288274491,
       "tag": "0019_late_fee_waived",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1797288958695,
+      "tag": "0020_attendance",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1797288959360,
+      "tag": "0021_attendance_grants",
+      "breakpoints": true
     }
   ]
 }
