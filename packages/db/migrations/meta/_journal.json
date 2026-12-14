@@ -120,6 +120,20 @@
       "when": 1797282261795,
       "tag": "0016_enquiry_purge_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797287892492,
+      "tag": "0017_fees",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797287893276,
+      "tag": "0018_fees_grants",
+      "breakpoints": true
     }
   ]
 }

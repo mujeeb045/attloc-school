@@ -4,6 +4,12 @@ import { auditLog } from './schema/audit.js';
 import { academicYear, section } from './schema/setup.js';
 import { enrolment, student } from './schema/students.js';
 import { yearRollover, type RolloverResult } from './schema/rollover.js';
+import { studentDue } from './schema/fees.js';
+import { cancelUnpaidDues, createDuesForStudent } from './fees.js';
+
+/** Today in India, "YYYY-MM-DD". */
+const todayIst = (now = new Date()) =>
+  new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /*
  * Running and undoing a year rollover (FR-SET-06). Shared by the API ("start now", undo) and
@@ -53,6 +59,20 @@ export async function performRollover(
     closedEnrolmentIds: [],
     activatedEnrolmentIds: [],
     leftStudentIds: [],
+    createdDueIds: [],
+  };
+  const today = todayIst(now);
+  const addDues = async (studentId: string, classId: string) => {
+    const ids = await createDuesForStudent(tx, {
+      schoolId: rollover.schoolId,
+      studentId,
+      academicYearId: to.id,
+      classId,
+      joining: false,
+      actorUserId,
+      today,
+    });
+    result.createdDueIds!.push(...ids);
   };
   const stamp = { updatedBy: actorUserId };
   const repeat = new Set(plan.repeat);
@@ -107,6 +127,7 @@ export async function performRollover(
       .returning({ id: enrolment.id });
     result.closedEnrolmentIds.push(e.id);
     result.createdEnrolmentIds.push(made!.id);
+    await addDues(e.studentId, target!);
   }
 
   // Children admitted earlier for this year start now.
@@ -114,8 +135,9 @@ export async function performRollover(
     .update(enrolment)
     .set({ status: 'active', ...stamp })
     .where(and(eq(enrolment.academicYearId, to.id), eq(enrolment.status, 'joining')))
-    .returning({ id: enrolment.id });
+    .returning({ id: enrolment.id, studentId: enrolment.studentId, classId: enrolment.classId });
   result.activatedEnrolmentIds = joining.map((j) => j.id);
+  for (const j of joining) await addDues(j.studentId, j.classId);
 
   // The old year closes first: only one year may be current.
   await tx
@@ -140,11 +162,31 @@ export async function performRollover(
   return result;
 }
 
+/** Undo refused: fees have already been paid or conceded on the new year's dues. */
+export class UndoBlockedError extends Error {
+  constructor(public readonly dues: number) {
+    super(`${dues} new-year dues already have payments or concessions`);
+  }
+}
+
 /** Put everything back as it was before the rollover (within the undo window). */
 export async function undoRollover(tx: Tx, rollover: Rollover, actorUserId: string): Promise<void> {
   const r = rollover.result;
   if (rollover.status !== 'started' || !r) throw new Error('Only a started rollover can be undone');
   const stamp = { updatedBy: actorUserId };
+  if (r.createdDueIds?.length) {
+    const [paid] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(studentDue)
+      .where(
+        and(
+          inArray(studentDue.id, r.createdDueIds),
+          sql`(${studentDue.paidPaise} > 0 or ${studentDue.concessionPaise} > 0)`,
+        ),
+      );
+    if (paid!.n > 0) throw new UndoBlockedError(paid!.n);
+    await cancelUnpaidDues(tx, r.createdDueIds, 'year move undone', actorUserId, todayIst());
+  }
   if (r.createdEnrolmentIds.length) {
     await tx.delete(enrolment).where(inArray(enrolment.id, r.createdEnrolmentIds));
   }
@@ -179,10 +221,6 @@ export async function undoRollover(tx: Tx, rollover: Rollover, actorUserId: stri
     .set({ status: 'undone', ...stamp })
     .where(eq(yearRollover.id, rollover.id));
 }
-
-/** Today in India, "YYYY-MM-DD". */
-const todayIst = (now = new Date()) =>
-  new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 /**
  * Runs confirmed year rollovers whose new year has begun (FR-SET-06). Each school runs in its

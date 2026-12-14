@@ -49,6 +49,8 @@ export interface RolloverResult {
   activatedEnrolmentIds: string[];
   /** Students marked as left (final class or chosen to leave). */
   leftStudentIds: string[];
+  /** Fee dues created for the new year, cancelled again on undo (WBS 1.4.4). */
+  createdDueIds?: string[];
 }
 
 export const yearRollover = pgTable(

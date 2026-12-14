@@ -13,6 +13,7 @@ import { setupModule } from './modules/setup/index.js';
 import { staffRoutes } from './modules/staff/routes.js';
 import { studentRoutes } from './modules/students/routes.js';
 import { enquiryRoutes } from './modules/enquiries/routes.js';
+import { feeRoutes } from './modules/fees/routes.js';
 import { rolloverRoutes } from './modules/rollover/routes.js';
 
 export interface AppDeps {
@@ -105,6 +106,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(staffRoutes, { prefix: '/v1' });
   app.register(studentRoutes, { prefix: '/v1' });
   app.register(enquiryRoutes, { prefix: '/v1' });
+  app.register(feeRoutes, { prefix: '/v1' });
   app.register(rolloverRoutes, { prefix: '/v1' });
 
   return app;

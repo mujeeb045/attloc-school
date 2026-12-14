@@ -13,6 +13,7 @@ import {
   sql,
   student,
   undoRollover,
+  UndoBlockedError,
   yearRollover,
   type Tx,
 } from '@attloc/db';
@@ -285,7 +286,18 @@ export async function rolloverRoutes(app: FastifyInstance): Promise<void> {
       if (!r.undoUntil || r.undoUntil <= new Date()) {
         throw new AppError(409, 'too_late', 'A rollover can only be undone within 7 days.');
       }
-      await undoRollover(tx, r, authOf(req).userId);
+      try {
+        await undoRollover(tx, r, authOf(req).userId);
+      } catch (err) {
+        if (err instanceof UndoBlockedError) {
+          throw new AppError(
+            409,
+            'fees_paid',
+            `Fees have already been paid or reduced on ${err.dues} of the new year's dues, so the move cannot be undone.`,
+          );
+        }
+        throw err;
+      }
       await audit(tx, req, 'cancel', 'year_rollover', r.id);
       return overview(tx, req);
     });

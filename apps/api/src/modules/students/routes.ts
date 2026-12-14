@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import {
+  createDuesForStudent,
   academicYear,
   and,
   asc,
@@ -326,6 +327,16 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       fromDate,
       status: joining ? 'joining' : 'active',
       ...stamp(req, 'create'),
+    });
+    // Dues from the class's published fee structure (FR-FEE-03).
+    await createDuesForStudent(tx, {
+      schoolId: auth.schoolId,
+      studentId,
+      academicYearId: year.id,
+      classId: place.classId,
+      joining,
+      actorUserId: auth.userId,
+      today: new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10),
     });
 
     if (sensitive || health) {
