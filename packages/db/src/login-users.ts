@@ -23,11 +23,16 @@ export async function ensureLoginUser(
       await client.query<{ q: string }>('select quote_literal($1) as q', [password])
     ).rows[0]!.q;
     if (rows.length === 0) {
-      await client.query(`create role ${login} login password ${quotedPassword} in role ${role}`);
-    } else {
-      await client.query(`alter role ${login} with login password ${quotedPassword}`);
-      await client.query(`grant ${role} to ${login}`);
+      try {
+        await client.query(`create role ${login} login password ${quotedPassword} in role ${role}`);
+        return;
+      } catch (err) {
+        // Roles are shared by the whole server, so a parallel test run may have just made it.
+        if ((err as { code?: string }).code !== '42710') throw err;
+      }
     }
+    await client.query(`alter role ${login} with login password ${quotedPassword}`);
+    await client.query(`grant ${role} to ${login}`);
   } finally {
     await client.end();
   }
