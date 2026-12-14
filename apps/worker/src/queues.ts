@@ -1,5 +1,5 @@
 import type { PgBoss } from 'pg-boss';
-import { runDueRollovers, type Db } from '@attloc/db';
+import { purgeOldEnquiries, runDueRollovers, type Db } from '@attloc/db';
 
 /**
  * Every background job type lives here so the API (which sends) and the worker (which runs)
@@ -8,6 +8,7 @@ import { runDueRollovers, type Db } from '@attloc/db';
 export const QUEUES = {
   heartbeat: 'system.heartbeat',
   yearRollover: 'school.year-rollover',
+  enquiryPurge: 'retention.enquiry-purge',
 } as const;
 
 export async function registerQueues(
@@ -29,4 +30,13 @@ export async function registerQueues(
     if (ran > 0) log(`year rollovers run: ${ran}`);
   });
   await boss.schedule(QUEUES.yearRollover, '15 0 * * *', null, { tz: 'Asia/Kolkata' });
+
+  // Not-admitted enquiries are removed 12 months after their last change (CHG-18 retention).
+  await boss.createQueue(QUEUES.enquiryPurge);
+  await boss.work(QUEUES.enquiryPurge, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const removed = await purgeOldEnquiries(db, today);
+    if (removed > 0) log(`old enquiries removed: ${removed}`);
+  });
+  await boss.schedule(QUEUES.enquiryPurge, '30 2 * * *', null, { tz: 'Asia/Kolkata' });
 }

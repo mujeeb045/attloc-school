@@ -5,3 +5,4 @@ export { runMigrations, migrationsFolder } from './migrate.js';
 export { sql, eq, and, or, desc, asc, inArray, isNull, gt, lt } from 'drizzle-orm';
 export { ensureLoginUser, type RuntimeRole } from './login-users.js';
 export { performRollover, runDueRollovers, undoRollover } from './rollover.js';
+export { purgeOldEnquiries } from './enquiry-purge.js';

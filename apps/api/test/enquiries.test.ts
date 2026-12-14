@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq, schoolMembership } from '@attloc/db';
+import { auditLog, enquiry, eq, purgeOldEnquiries, schoolMembership } from '@attloc/db';
 import type { Auth } from '../src/auth.js';
 import { as, seedSchool, startHarness, type Harness } from './harness.js';
 
@@ -139,5 +139,16 @@ describe('admission enquiries (FR-STU-08, CHG-18)', () => {
     });
     expect(res.json().status).toBe('not_joining');
     expect((await call(accountant, 'GET', '/enquiries')).json().enquiries).toHaveLength(0);
+  });
+
+  it('removes not-admitted enquiries 12 months after their last change, keeping admitted ones', async () => {
+    await h.platform.update(enquiry).set({ deleteAfter: '2026-01-01' });
+    const removed = await purgeOldEnquiries(h.platform, '2026-06-01');
+    const left = await h.platform.select({ status: enquiry.status }).from(enquiry);
+    expect(left.map((e) => e.status)).toEqual(['admitted']);
+    expect(removed).toBeGreaterThan(0);
+    const [row] = await h.platform.select().from(auditLog).where(eq(auditLog.action, 'purge'));
+    expect(row!.changes).toMatchObject({ removed });
+    expect(await purgeOldEnquiries(h.platform, '2026-06-01')).toBe(0);
   });
 });
