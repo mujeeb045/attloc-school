@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { EditStudent } from './EditStudent';
 import { StudentDocuments } from './StudentDocuments';
+import { StudentFees } from './Fees';
 import { api, errorText, type AcademicYear, type SchoolClass, type Section } from '../api';
 
 /* Students: list and search, add a student, and the student profile (WBS 1.4.3). */
@@ -732,6 +733,7 @@ export function StudentProfilePage({ isAdmin, isOffice }: { isAdmin: boolean; is
         </table>
       </div>
 
+      {isOffice && <StudentFees studentId={s.id} />}
       {isOffice && <StudentDocuments studentId={s.id} />}
 
       {(s.canViewHealth || s.hasHealthNotes) && (
