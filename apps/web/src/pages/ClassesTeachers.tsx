@@ -156,10 +156,152 @@ export function ClassesTeachers() {
             Add subject
           </button>
         </form>
-        <div className="hint">
-          Choosing subject teachers for each section comes in the next update.
-        </div>
       </div>
+      {sections.length > 0 && subjects.length > 0 && (
+        <SubjectTeachers
+          sections={sections}
+          teachers={teachers}
+          subjects={subjects.filter((s) => s.status === 'active')}
+        />
+      )}
     </>
+  );
+}
+
+interface SectionSubject {
+  subjectId: string;
+  teacherMembershipId: string | null;
+}
+
+/** Which subjects each section studies and who teaches them (FR-SET-04). */
+function SubjectTeachers({
+  sections,
+  teachers,
+  subjects,
+}: {
+  sections: SectionRow[];
+  teachers: Teacher[];
+  subjects: Subject[];
+}) {
+  const [sectionId, setSectionId] = useState(sections[0]!.id);
+  const [rows, setRows] = useState<Record<string, SectionSubject>>({});
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setSaved('');
+    api<SectionSubject[]>('GET', `/v1/sections/${sectionId}/subjects`)
+      .then((list) => setRows(Object.fromEntries(list.map((r) => [r.subjectId, r]))))
+      .catch((err) => setError(errorText(err)));
+  }, [sectionId]);
+
+  const current = sections.find((s) => s.id === sectionId);
+
+  function toggle(subjectId: string, on: boolean) {
+    const next = { ...rows };
+    if (on) next[subjectId] = { subjectId, teacherMembershipId: null };
+    else delete next[subjectId];
+    setRows(next);
+    setSaved('');
+  }
+
+  async function save() {
+    setBusy(true);
+    setError('');
+    try {
+      await api('PUT', `/v1/sections/${sectionId}/subjects`, { subjects: Object.values(rows) });
+      setSaved(`Saved subjects for ${current?.className} ${current?.name}.`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card">
+      <h2>Subject teachers</h2>
+      <div className="hint">Subject teachers can see the students of the sections they teach.</div>
+      <div className="field" style={{ maxWidth: 320 }}>
+        <label htmlFor="subj-section">Section</label>
+        <select id="subj-section" value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
+          {sections.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.className} {s.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Subject</th>
+              <th>Taught</th>
+              <th>Teacher</th>
+            </tr>
+          </thead>
+          <tbody>
+            {subjects.map((sub) => {
+              const row = rows[sub.id];
+              return (
+                <tr key={sub.id}>
+                  <td>{sub.name}</td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      aria-label={`${sub.name} taught`}
+                      checked={!!row}
+                      onChange={(e) => toggle(sub.id, e.target.checked)}
+                    />
+                  </td>
+                  <td>
+                    <select
+                      aria-label={`${sub.name} teacher`}
+                      disabled={!row}
+                      value={row?.teacherMembershipId ?? ''}
+                      onChange={(e) => {
+                        setRows({
+                          ...rows,
+                          [sub.id]: {
+                            subjectId: sub.id,
+                            teacherMembershipId: e.target.value || null,
+                          },
+                        });
+                        setSaved('');
+                      }}
+                      style={{ maxWidth: 320 }}
+                    >
+                      <option value="">Not assigned</option>
+                      {teachers.map((t) => (
+                        <option key={t.membershipId} value={t.membershipId}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {saved && (
+        <div className="ok" role="status">
+          {saved}
+        </div>
+      )}
+      {error && (
+        <div className="error" role="alert">
+          {error}
+        </div>
+      )}
+      <div>
+        <button className="primary" disabled={busy} onClick={() => void save()}>
+          Save subjects
+        </button>
+      </div>
+    </div>
   );
 }
