@@ -6,6 +6,7 @@ import { Register } from './pages/Register';
 import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
+import { StudentImport } from './pages/StudentImport';
 import { AddStudent, StudentList, StudentProfilePage } from './pages/Students';
 
 /** Signed in and working in one school: the office shell. */
@@ -118,6 +119,16 @@ export function App() {
           </Shell>
         }
       />
+      {canSeeStaff && (
+        <Route
+          path="/students/import"
+          element={
+            <Shell>
+              <StudentImport isAdmin={isAdmin} />
+            </Shell>
+          }
+        />
+      )}
       {canSeeStaff && (
         <Route
           path="/students/new"

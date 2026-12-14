@@ -123,9 +123,12 @@ export function StudentList({ canAdd }: { canAdd: boolean }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <h1>Students</h1>
         {canAdd && (
-          <Link className="button primary" to="/students/new">
-            Add student
-          </Link>
+          <div style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
+            <Link to="/students/import">Import from Excel</Link>
+            <Link className="button primary" to="/students/new">
+              Add student
+            </Link>
+          </div>
         )}
       </div>
       <div className="row">
