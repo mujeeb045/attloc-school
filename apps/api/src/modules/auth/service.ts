@@ -1,0 +1,522 @@
+import {
+  and,
+  auditLog,
+  deviceSession,
+  eq,
+  gt,
+  inArray,
+  isNull,
+  otpChallenge,
+  school,
+  schoolMembership,
+  sql,
+  userAccount,
+  type Db,
+} from '@attloc/db';
+import { newId } from '@attloc/shared';
+import { AppError } from '../../errors.js';
+import type { OtpSender } from './otp-sender.js';
+import {
+  checkCredential,
+  hashCredential,
+  newOtp,
+  newToken,
+  otpHash,
+  sameHash,
+  sha256,
+  verifyCredential,
+  type CredentialKind,
+} from './secrets.js';
+
+export const SESSION_DAYS = 90;
+export const OTP_MINUTES = 5;
+export const OTP_MAX_TRIES = 5;
+export const LOCK_AFTER_FAILURES = 5;
+export const LOCK_MINUTES = 15;
+const CREDENTIAL_TOKEN_MINUTES = 10;
+const OTP_RESEND_SECONDS = 30;
+const OTP_PER_MOBILE_PER_HOUR = 5;
+const OTP_PER_IP_PER_HOUR = 30;
+
+const DAY_MS = 86_400_000;
+const MIN_MS = 60_000;
+
+export interface Device {
+  deviceId: string;
+  platform: 'web' | 'android';
+  deviceName?: string | undefined;
+  appVersion?: string | undefined;
+}
+
+export interface Caller {
+  ip: string;
+  userAgent?: string | undefined;
+}
+
+export type StartResult =
+  { next: 'pin' | 'password' } | { next: 'otp'; challengeId: string; expiresInSeconds: number };
+
+export interface SessionResult {
+  token: string;
+  expiresAt: Date;
+  userId: string;
+}
+
+const wrongCode = () =>
+  new AppError(400, 'wrong_code', 'That code is wrong or has expired. Ask for a new one.');
+const wrongSecret = () => new AppError(401, 'wrong_credentials', 'Wrong mobile number or PIN.');
+
+/**
+ * Sign-in rules (FR-ACC-02, CHG-09, security design §5):
+ * OTP only at first sign-in, on a new phone or for a forgotten PIN; otherwise PIN or password.
+ * Runs as attloc_platform because a login belongs to no single school.
+ */
+export class AuthService {
+  constructor(
+    private readonly db: Db,
+    private readonly otp: OtpSender,
+    private readonly secret: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /** First step: which proof do we need from this number on this device? */
+  async start(mobile: string, device: Device, caller: Caller): Promise<StartResult> {
+    const user = await this.findUser(mobile);
+    if (user?.status === 'disabled') {
+      throw new AppError(
+        403,
+        'disabled',
+        'This number cannot sign in. Please contact your school.',
+      );
+    }
+    if (user?.credentialHash && (await this.isKnownDevice(user.id, device.deviceId))) {
+      return { next: user.credentialKind ?? 'pin' };
+    }
+    const purpose = user?.credentialHash ? 'new_device' : 'first_sign_in';
+    return this.sendOtp(mobile, user?.id ?? null, purpose, device.deviceId, caller);
+  }
+
+  /** "Forgot PIN": always by OTP, and a new PIN signs every other device out. */
+  async forgot(mobile: string, device: Device, caller: Caller): Promise<StartResult> {
+    const user = await this.findUser(mobile);
+    if (user?.status === 'disabled') {
+      throw new AppError(
+        403,
+        'disabled',
+        'This number cannot sign in. Please contact your school.',
+      );
+    }
+    return this.sendOtp(mobile, user?.id ?? null, 'forgot_pin', device.deviceId, caller);
+  }
+
+  /**
+   * Check the code. A new phone with a PIN already set is signed in straight away; a first
+   * sign-in or forgotten PIN gets a short-lived token to set the PIN with.
+   */
+  async verifyOtp(
+    challengeId: string,
+    code: string,
+    device: Device,
+    caller: Caller,
+  ): Promise<{ session: SessionResult } | { credentialToken: string }> {
+    const now = this.now();
+    const [ch] = await this.db.select().from(otpChallenge).where(eq(otpChallenge.id, challengeId));
+    if (
+      !ch ||
+      ch.verifiedAt ||
+      ch.usedAt ||
+      ch.expiresAt <= now ||
+      ch.deviceId !== device.deviceId
+    ) {
+      throw wrongCode();
+    }
+    if (ch.attempts >= OTP_MAX_TRIES) throw wrongCode();
+    await this.db
+      .update(otpChallenge)
+      .set({ attempts: sql`${otpChallenge.attempts} + 1` })
+      .where(eq(otpChallenge.id, ch.id));
+    // A challenge for an unknown number has no user and can never succeed.
+    if (!ch.userId || !sameHash(ch.codeHash, otpHash(this.secret, ch.id, code))) {
+      throw wrongCode();
+    }
+
+    if (ch.purpose === 'new_device') {
+      await this.db
+        .update(otpChallenge)
+        .set({ verifiedAt: now, usedAt: now })
+        .where(eq(otpChallenge.id, ch.id));
+      const session = await this.createSession(ch.userId, device, caller);
+      return { session };
+    }
+    const credentialToken = newToken();
+    await this.db
+      .update(otpChallenge)
+      .set({
+        verifiedAt: now,
+        credentialTokenHash: sha256(credentialToken),
+        credentialTokenExpiresAt: new Date(now.getTime() + CREDENTIAL_TOKEN_MINUTES * MIN_MS),
+      })
+      .where(eq(otpChallenge.id, ch.id));
+    return { credentialToken };
+  }
+
+  /** Set the PIN or password after a verified OTP, then sign in. */
+  async setCredential(
+    credentialToken: string,
+    kind: CredentialKind,
+    secret: string,
+    device: Device,
+    caller: Caller,
+  ): Promise<SessionResult> {
+    checkCredential(kind, secret);
+    const now = this.now();
+    const [ch] = await this.db
+      .select()
+      .from(otpChallenge)
+      .where(eq(otpChallenge.credentialTokenHash, sha256(credentialToken)));
+    if (
+      !ch?.userId ||
+      ch.usedAt ||
+      !ch.credentialTokenExpiresAt ||
+      ch.credentialTokenExpiresAt <= now ||
+      ch.deviceId !== device.deviceId
+    ) {
+      throw new AppError(400, 'expired', 'This step has expired. Please start again.');
+    }
+    const userId = ch.userId;
+    const hashed = await hashCredential(secret);
+
+    await this.db.transaction(async (tx) => {
+      await tx.update(otpChallenge).set({ usedAt: now }).where(eq(otpChallenge.id, ch.id));
+      await tx
+        .update(userAccount)
+        .set({
+          credentialKind: kind,
+          credentialHash: hashed,
+          credentialSetAt: now,
+          failedAttempts: 0,
+          lockedUntil: null,
+          updatedBy: userId,
+        })
+        .where(eq(userAccount.id, userId));
+      if (ch.purpose === 'forgot_pin') {
+        await this.revokeAll(tx as unknown as Db, userId, 'credential_reset');
+      }
+      await tx.insert(auditLog).values({
+        actorUserId: userId,
+        action: 'pin_change',
+        entity: 'user_account',
+        entityId: userId,
+        changes: { kind, reason: ch.purpose },
+        ip: caller.ip,
+        userAgent: caller.userAgent ?? null,
+      });
+    });
+    return this.createSession(userId, device, caller);
+  }
+
+  /** PIN or password sign-in on a device that has signed in before. */
+  async signIn(
+    mobile: string,
+    secret: string,
+    device: Device,
+    caller: Caller,
+  ): Promise<SessionResult> {
+    const now = this.now();
+    const user = await this.findUser(mobile);
+    if (!user?.credentialHash || user.status === 'disabled') {
+      // Spend similar time as a real check so the answer does not reveal which numbers exist.
+      await verifyCredential(DUMMY_HASH, secret);
+      throw wrongSecret();
+    }
+    if (user.lockedUntil && user.lockedUntil > now) {
+      throw lockedError(user.lockedUntil, now);
+    }
+    if (!(await this.isKnownDevice(user.id, device.deviceId))) {
+      throw new AppError(401, 'new_device', 'This is a new device. Sign in with an OTP first.');
+    }
+
+    if (!(await verifyCredential(user.credentialHash, secret))) {
+      const failures = user.failedAttempts + 1;
+      const lock = failures >= LOCK_AFTER_FAILURES;
+      const lockedUntil = lock ? new Date(now.getTime() + LOCK_MINUTES * MIN_MS) : null;
+      await this.db
+        .update(userAccount)
+        .set({ failedAttempts: lock ? 0 : failures, lockedUntil })
+        .where(eq(userAccount.id, user.id));
+      await this.db.insert(auditLog).values({
+        actorUserId: user.id,
+        action: lock ? 'lockout' : 'failed_login',
+        entity: 'user_account',
+        entityId: user.id,
+        ip: caller.ip,
+        userAgent: caller.userAgent ?? null,
+      });
+      if (lockedUntil) throw lockedError(lockedUntil, now);
+      throw wrongSecret();
+    }
+
+    await this.db
+      .update(userAccount)
+      .set({ failedAttempts: 0, lockedUntil: null })
+      .where(eq(userAccount.id, user.id));
+    return this.createSession(user.id, device, caller);
+  }
+
+  /** Change PIN or password while signed in; other devices are signed out. */
+  async changeCredential(
+    userId: string,
+    sessionId: string,
+    current: string,
+    kind: CredentialKind,
+    secret: string,
+    caller: Caller,
+  ): Promise<void> {
+    checkCredential(kind, secret);
+    const [user] = await this.db.select().from(userAccount).where(eq(userAccount.id, userId));
+    if (!user?.credentialHash || !(await verifyCredential(user.credentialHash, current))) {
+      throw new AppError(401, 'wrong_credentials', 'Your current PIN or password is wrong.');
+    }
+    await this.db
+      .update(userAccount)
+      .set({
+        credentialKind: kind,
+        credentialHash: await hashCredential(secret),
+        credentialSetAt: this.now(),
+      })
+      .where(eq(userAccount.id, userId));
+    await this.revokeAll(this.db, userId, 'credential_reset', sessionId);
+    await this.db.insert(auditLog).values({
+      actorUserId: userId,
+      action: 'pin_change',
+      entity: 'user_account',
+      entityId: userId,
+      changes: { kind, reason: 'changed' },
+      ip: caller.ip,
+      userAgent: caller.userAgent ?? null,
+    });
+  }
+
+  /** Look up a session token. Slides the 90-day expiry at most once an hour. */
+  async resolveSession(token: string): Promise<{ sessionId: string; userId: string } | null> {
+    const now = this.now();
+    const [row] = await this.db
+      .select({
+        id: deviceSession.id,
+        userId: deviceSession.userId,
+        lastSeenAt: deviceSession.lastSeenAt,
+        status: userAccount.status,
+      })
+      .from(deviceSession)
+      .innerJoin(userAccount, eq(userAccount.id, deviceSession.userId))
+      .where(
+        and(
+          eq(deviceSession.tokenHash, sha256(token)),
+          isNull(deviceSession.revokedAt),
+          gt(deviceSession.expiresAt, now),
+        ),
+      );
+    if (!row || row.status !== 'active') return null;
+    if (now.getTime() - row.lastSeenAt.getTime() > 60 * MIN_MS) {
+      await this.db
+        .update(deviceSession)
+        .set({ lastSeenAt: now, expiresAt: new Date(now.getTime() + SESSION_DAYS * DAY_MS) })
+        .where(eq(deviceSession.id, row.id));
+    }
+    return { sessionId: row.id, userId: row.userId };
+  }
+
+  async signOut(sessionId: string): Promise<void> {
+    await this.db
+      .update(deviceSession)
+      .set({ revokedAt: this.now(), revokedReason: 'signed_out' })
+      .where(and(eq(deviceSession.id, sessionId), isNull(deviceSession.revokedAt)));
+  }
+
+  /** "Sign out other devices" (parent and staff settings). */
+  async signOutOthers(userId: string, keepSessionId: string): Promise<number> {
+    return this.revokeAll(this.db, userId, 'signed_out_elsewhere', keepSessionId);
+  }
+
+  /** The schools and roles this login can use, for the school switcher. */
+  async memberships(userId: string) {
+    return this.db
+      .select({
+        membershipId: schoolMembership.id,
+        schoolId: school.id,
+        schoolName: school.name,
+        roles: schoolMembership.roles,
+      })
+      .from(schoolMembership)
+      .innerJoin(school, eq(school.id, schoolMembership.schoolId))
+      .where(
+        and(
+          eq(schoolMembership.userId, userId),
+          eq(schoolMembership.status, 'active'),
+          eq(school.status, 'active'),
+        ),
+      )
+      .orderBy(school.name);
+  }
+
+  async profile(userId: string) {
+    const [u] = await this.db
+      .select({
+        id: userAccount.id,
+        mobile: userAccount.mobile,
+        displayName: userAccount.displayName,
+        credentialKind: userAccount.credentialKind,
+      })
+      .from(userAccount)
+      .where(eq(userAccount.id, userId));
+    return u;
+  }
+
+  // ---------------------------------------------------------------------------------------
+
+  private async findUser(mobile: string) {
+    const [u] = await this.db.select().from(userAccount).where(eq(userAccount.mobile, mobile));
+    return u;
+  }
+
+  /** A device is known if this login signed in on it before and was not forced out since. */
+  private async isKnownDevice(userId: string, deviceId: string): Promise<boolean> {
+    const rows = await this.db
+      .select({ reason: deviceSession.revokedReason })
+      .from(deviceSession)
+      .where(and(eq(deviceSession.userId, userId), eq(deviceSession.deviceId, deviceId)))
+      .orderBy(sql`${deviceSession.createdAt} desc`)
+      .limit(1);
+    const reason = rows[0]?.reason;
+    return rows.length > 0 && (reason === null || reason === 'signed_out' || reason === 'expired');
+  }
+
+  private async sendOtp(
+    mobile: string,
+    userId: string | null,
+    purpose: 'first_sign_in' | 'new_device' | 'forgot_pin',
+    deviceId: string,
+    caller: Caller,
+  ): Promise<StartResult> {
+    const now = this.now();
+    const hourAgo = new Date(now.getTime() - 60 * MIN_MS);
+    const recent = await this.db
+      .select({ createdAt: otpChallenge.createdAt })
+      .from(otpChallenge)
+      .where(and(eq(otpChallenge.mobile, mobile), gt(otpChallenge.createdAt, hourAgo)))
+      .orderBy(sql`${otpChallenge.createdAt} desc`);
+    const latest = recent[0]?.createdAt;
+    if (latest && now.getTime() - latest.getTime() < OTP_RESEND_SECONDS * 1000) {
+      throw new AppError(429, 'too_soon', 'Please wait 30 seconds before asking for another code.');
+    }
+    const [{ count: ipCount }] = (await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(otpChallenge)
+      .where(and(eq(otpChallenge.ip, caller.ip), gt(otpChallenge.createdAt, hourAgo)))) as [
+      { count: number },
+    ];
+    if (recent.length >= OTP_PER_MOBILE_PER_HOUR || ipCount >= OTP_PER_IP_PER_HOUR) {
+      throw new AppError(429, 'too_many', 'Too many codes asked for. Please try again in an hour.');
+    }
+
+    const code = newOtp();
+    const expiresAt = new Date(now.getTime() + OTP_MINUTES * MIN_MS);
+    const id = newId();
+    await this.db.insert(otpChallenge).values({
+      id,
+      mobile,
+      userId,
+      purpose,
+      deviceId,
+      codeHash: otpHash(this.secret, id, code),
+      ip: caller.ip,
+      createdAt: now,
+      expiresAt,
+    });
+    // Unknown numbers get the same answer but no SMS: the reply does not reveal who is
+    // registered, and we pay for no messages to strangers.
+    if (userId) await this.otp.send(mobile, code);
+    return { next: 'otp', challengeId: id, expiresInSeconds: OTP_MINUTES * 60 };
+  }
+
+  private async createSession(
+    userId: string,
+    device: Device,
+    caller: Caller,
+  ): Promise<SessionResult> {
+    const now = this.now();
+    const token = newToken();
+    const expiresAt = new Date(now.getTime() + SESSION_DAYS * DAY_MS);
+    await this.db.transaction(async (tx) => {
+      // One live session per device: signing in again replaces the old one.
+      await tx
+        .update(deviceSession)
+        .set({ revokedAt: now, revokedReason: 'signed_out' })
+        .where(
+          and(
+            eq(deviceSession.userId, userId),
+            eq(deviceSession.deviceId, device.deviceId),
+            isNull(deviceSession.revokedAt),
+          ),
+        );
+      await tx.insert(deviceSession).values({
+        userId,
+        platform: device.platform,
+        deviceId: device.deviceId,
+        deviceName: device.deviceName ?? null,
+        appVersion: device.appVersion ?? null,
+        tokenHash: sha256(token),
+        createdAt: now,
+        lastSeenAt: now,
+        expiresAt,
+      });
+      await tx.update(userAccount).set({ lastLoginAt: now }).where(eq(userAccount.id, userId));
+      // An invited staff member or parent becomes active at their first sign-in.
+      await tx
+        .update(schoolMembership)
+        .set({ status: 'active' })
+        .where(and(eq(schoolMembership.userId, userId), eq(schoolMembership.status, 'invited')));
+      await tx.insert(auditLog).values({
+        actorUserId: userId,
+        action: 'login',
+        entity: 'device_session',
+        changes: { platform: device.platform },
+        ip: caller.ip,
+        userAgent: caller.userAgent ?? null,
+      });
+    });
+    return { token, expiresAt, userId };
+  }
+
+  private async revokeAll(
+    db: Db,
+    userId: string,
+    reason: 'signed_out_elsewhere' | 'credential_reset',
+    keepSessionId?: string,
+  ): Promise<number> {
+    const live = await db
+      .select({ id: deviceSession.id })
+      .from(deviceSession)
+      .where(and(eq(deviceSession.userId, userId), isNull(deviceSession.revokedAt)));
+    const ids = live.map((s) => s.id).filter((id) => id !== keepSessionId);
+    if (ids.length === 0) return 0;
+    await db
+      .update(deviceSession)
+      .set({ revokedAt: this.now(), revokedReason: reason })
+      .where(inArray(deviceSession.id, ids));
+    return ids.length;
+  }
+}
+
+function lockedError(until: Date, now: Date): AppError {
+  const minutes = Math.max(1, Math.ceil((until.getTime() - now.getTime()) / MIN_MS));
+  return new AppError(
+    423,
+    'locked',
+    `Too many wrong tries. Try again in ${minutes} minute${minutes === 1 ? '' : 's'}, or use Forgot PIN.`,
+  );
+}
+
+/** A real Argon2id hash of a random value, used to even out timing for unknown numbers. */
+const DUMMY_HASH =
+  '$argon2id$v=19$m=19456,t=2,p=1$npEdD8mJsX4cURISRPVXAg$bA1l1LczWgu6xj2kiCdJqvoBRafnVo/Ln2qSzfC2yt8';

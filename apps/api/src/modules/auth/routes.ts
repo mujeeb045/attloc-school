@@ -1,0 +1,153 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { mobileSchema } from '@attloc/shared';
+import { AppError } from '../../errors.js';
+import type { AuthService, Caller, Device, SessionResult } from './service.js';
+
+export const SESSION_COOKIE = 'attloc_session';
+
+const device = z.object({
+  deviceId: z.string().trim().min(8).max(100),
+  platform: z.enum(['web', 'android']),
+  deviceName: z.string().trim().max(100).optional(),
+  appVersion: z.string().trim().max(30).optional(),
+});
+
+const startBody = z.object({ mobile: mobileSchema, ...device.shape });
+const verifyBody = z.object({
+  challengeId: z.uuid(),
+  code: z.string().regex(/^\d{6}$/, 'The code has 6 digits'),
+  ...device.shape,
+});
+const credentialKind = z.enum(['pin', 'password']);
+const setBody = z.object({
+  credentialToken: z.string().min(20).max(100),
+  kind: credentialKind,
+  secret: z.string().max(64),
+  ...device.shape,
+});
+const signInBody = z.object({ mobile: mobileSchema, secret: z.string().max(64), ...device.shape });
+const changeBody = z.object({
+  current: z.string().max(64),
+  kind: credentialKind,
+  secret: z.string().max(64),
+});
+
+function caller(req: FastifyRequest): Caller {
+  return { ip: req.ip, userAgent: req.headers['user-agent'] };
+}
+
+function deviceOf(body: z.infer<typeof device>): Device {
+  return body;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    session: { sessionId: string; userId: string } | null;
+  }
+}
+
+function requireSession(req: FastifyRequest) {
+  if (!req.session) throw new AppError(401, 'not_signed_in', 'Please sign in.');
+  return req.session;
+}
+
+export function authRoutes(service: AuthService, opts: { secureCookies: boolean }) {
+  /**
+   * The web app gets the session as an httpOnly cookie that page scripts cannot read;
+   * the Android app gets it in the body and keeps it in the phone's secure storage.
+   */
+  function sendSession(reply: FastifyReply, platform: Device['platform'], s: SessionResult) {
+    if (platform === 'web') {
+      reply.setCookie(SESSION_COOKIE, s.token, {
+        httpOnly: true,
+        secure: opts.secureCookies,
+        sameSite: 'strict',
+        path: '/',
+        expires: s.expiresAt,
+      });
+      return { signedIn: true, expiresAt: s.expiresAt };
+    }
+    return { signedIn: true, token: s.token, expiresAt: s.expiresAt };
+  }
+
+  return async function routes(app: FastifyInstance): Promise<void> {
+    app.post('/auth/start', async (req) => {
+      const body = startBody.parse(req.body);
+      return service.start(body.mobile, deviceOf(body), caller(req));
+    });
+
+    app.post('/auth/forgot', async (req) => {
+      const body = startBody.parse(req.body);
+      return service.forgot(body.mobile, deviceOf(body), caller(req));
+    });
+
+    app.post('/auth/otp/verify', async (req, reply) => {
+      const body = verifyBody.parse(req.body);
+      const result = await service.verifyOtp(
+        body.challengeId,
+        body.code,
+        deviceOf(body),
+        caller(req),
+      );
+      if ('credentialToken' in result) {
+        return { next: 'set_credential', credentialToken: result.credentialToken };
+      }
+      return sendSession(reply, body.platform, result.session);
+    });
+
+    app.post('/auth/credential', async (req, reply) => {
+      const body = setBody.parse(req.body);
+      const s = await service.setCredential(
+        body.credentialToken,
+        body.kind,
+        body.secret,
+        deviceOf(body),
+        caller(req),
+      );
+      return sendSession(reply, body.platform, s);
+    });
+
+    app.post('/auth/sign-in', async (req, reply) => {
+      const body = signInBody.parse(req.body);
+      const s = await service.signIn(body.mobile, body.secret, deviceOf(body), caller(req));
+      return sendSession(reply, body.platform, s);
+    });
+
+    app.post('/auth/sign-out', async (req, reply) => {
+      const s = requireSession(req);
+      await service.signOut(s.sessionId);
+      reply.clearCookie(SESSION_COOKIE, { path: '/' });
+      return { signedOut: true };
+    });
+
+    app.post('/auth/sign-out-others', async (req) => {
+      const s = requireSession(req);
+      return { signedOut: await service.signOutOthers(s.userId, s.sessionId) };
+    });
+
+    app.post('/auth/change-credential', async (req) => {
+      const s = requireSession(req);
+      const body = changeBody.parse(req.body);
+      await service.changeCredential(
+        s.userId,
+        s.sessionId,
+        body.current,
+        body.kind,
+        body.secret,
+        caller(req),
+      );
+      return { changed: true };
+    });
+
+    /** Who am I, and which schools and roles can I switch between? */
+    app.get('/me', async (req) => {
+      const s = requireSession(req);
+      const [user, memberships] = await Promise.all([
+        service.profile(s.userId),
+        service.memberships(s.userId),
+      ]);
+      return { user, memberships, currentSchoolId: req.auth?.schoolId ?? null };
+    });
+  };
+}

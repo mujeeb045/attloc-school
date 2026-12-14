@@ -29,6 +29,20 @@
       "when": 1797255432891,
       "tag": "0003_holiday_delete",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797255778297,
+      "tag": "0004_sign_in",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797255778883,
+      "tag": "0005_sign_in_grants",
+      "breakpoints": true
     }
   ]
 }

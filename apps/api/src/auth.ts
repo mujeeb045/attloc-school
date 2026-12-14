@@ -32,6 +32,11 @@ export const ADMIN: readonly MemberRole[] = ['admin'];
 export function requireRole(allowed: readonly MemberRole[]) {
   return async (req: FastifyRequest, reply: FastifyReply) => {
     if (!req.auth) {
+      if (req.session) {
+        return reply
+          .code(403)
+          .send({ error: 'no_school', message: 'Choose one of your schools first.' });
+      }
       return reply.code(401).send({ error: 'not_signed_in', message: 'Please sign in.' });
     }
     if (!req.auth.roles.some((r) => allowed.includes(r))) {

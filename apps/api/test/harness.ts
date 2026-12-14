@@ -4,6 +4,7 @@ import { testDatabase } from '@attloc/db/testing';
 import type pg from 'pg';
 import { buildApp } from '../src/app.js';
 import type { Auth, MemberRole } from '../src/auth.js';
+import { MemoryOtpSender } from '../src/modules/auth/otp-sender.js';
 
 export const TEST_DB = 'attloc_api_test';
 
@@ -14,10 +15,15 @@ export const TEST_DB = 'attloc_api_test';
 export interface Harness {
   app: FastifyInstance;
   platform: Db;
+  otp: MemoryOtpSender;
+  /** Move the API's clock forward, for expiry and lockout tests. */
+  advance(ms: number): void;
   close(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise<Harness> {
+  const otp = new MemoryOtpSender();
+  let offset = 0;
   const urls = testDatabase(TEST_DB);
   const pools: pg.Pool[] = [createPool(urls.appUrl), createPool(urls.platformUrl)];
   const [db, platform] = pools.map(createDb) as [Db, Db];
@@ -25,15 +31,27 @@ export async function startHarness(): Promise<Harness> {
     db,
     platformDb: platform,
     logLevel: 'silent',
-    authenticate: async (req) => {
-      const raw = req.headers['x-test-auth'];
-      return typeof raw === 'string' ? (JSON.parse(raw) as Auth) : null;
-    },
+    authSecret: 'test-secret-'.padEnd(40, 'x'),
+    otpSender: otp,
+    secureCookies: false,
+    now: () => new Date(Date.now() + offset),
+    ...(opts.realSignIn
+      ? {}
+      : {
+          authenticate: async (req) => {
+            const raw = req.headers['x-test-auth'];
+            return typeof raw === 'string' ? (JSON.parse(raw) as Auth) : null;
+          },
+        }),
   });
   await app.ready();
   return {
     app,
     platform,
+    otp,
+    advance(ms) {
+      offset += ms;
+    },
     async close() {
       await app.close();
       await Promise.all(pools.map((p) => p.end()));
@@ -42,9 +60,15 @@ export async function startHarness(): Promise<Harness> {
 }
 
 let counter = 0;
+/** Differs per test file, so files never hand out the same mobile number. */
+const filePrefix = String(10000 + Math.floor(Math.random() * 89999));
 
 /** A school with one member per role asked for. */
-export async function seedSchool(platform: Db, roles: MemberRole[][] = [['admin'], ['teacher']]) {
+export async function seedSchool(
+  platform: Db,
+  roles: MemberRole[][] = [['admin'], ['teacher']],
+  opts: { status?: 'invited' | 'active' } = {},
+) {
   counter += 1;
   const tag = `${Date.now()}${counter}`;
   const [s] = await platform
@@ -57,21 +81,23 @@ export async function seedSchool(platform: Db, roles: MemberRole[][] = [['admin'
     })
     .returning();
   const members: Auth[] = [];
+  const mobiles: string[] = [];
   for (const [i, r] of roles.entries()) {
     const [u] = await platform
       .insert(userAccount)
       .values({
-        mobile: `9${String(counter).padStart(6, '0')}${String(i).padStart(3, '0')}`,
+        mobile: `9${filePrefix}${String(counter).padStart(2, '0')}${String(i).padStart(2, '0')}`,
         displayName: r.join('+'),
       })
       .returning();
     const [m] = await platform
       .insert(schoolMembership)
-      .values({ schoolId: s!.id, userId: u!.id, roles: r, status: 'active' })
+      .values({ schoolId: s!.id, userId: u!.id, roles: r, status: opts.status ?? 'active' })
       .returning();
+    mobiles.push(u!.mobile);
     members.push({ userId: u!.id, schoolId: s!.id, membershipId: m!.id, roles: r });
   }
-  return { school: s!, members };
+  return { school: s!, members, mobiles };
 }
 
 export function as(auth: Auth) {
