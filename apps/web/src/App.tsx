@@ -1,14 +1,120 @@
-import { formatRupees } from '@attloc/shared';
+import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
+import { useSession } from './session';
+import { Holidays } from './pages/Holidays';
+import { Register } from './pages/Register';
+import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
+import { SignIn } from './pages/SignIn';
 
-/** Placeholder shell. Sign-in and the school office screens arrive with WBS 1.4.1 and 1.4.2. */
-export function App() {
+/** Signed in and working in one school: the office shell. */
+function Shell({ children }: { children: React.ReactNode }) {
+  const { me, schoolId, signOut } = useSession();
+  const school = me?.memberships.find((m) => m.schoolId === schoolId);
   return (
-    <main style={{ fontFamily: 'system-ui, sans-serif', padding: 24 }}>
-      <h1>Attloc</h1>
-      <p>School office web app. Build in progress.</p>
-      <p>
-        Money check: <span data-testid="money">{formatRupees(1_200_000)}</span>
-      </p>
-    </main>
+    <div className="page">
+      <div className="topbar">
+        <div className="title">Attloc · {school?.schoolName}</div>
+        <nav className="nav" aria-label="Main">
+          <NavLink to="/home">Home</NavLink>
+          <NavLink to="/setup/profile">Setup</NavLink>
+          <NavLink to="/settings/holidays">Holidays</NavLink>
+          {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
+          <button className="link" onClick={() => void signOut()}>
+            Sign out
+          </button>
+        </nav>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Home() {
+  const { me, roles } = useSession();
+  return (
+    <Shell>
+      <div className="card">
+        <h1>Welcome, {me?.user.displayName ?? 'there'}</h1>
+        <div>
+          You are signed in as {roles.join(' and ')}. Students, fees and attendance screens arrive
+          in the next updates.
+        </div>
+        {roles.includes('admin') && (
+          <div>
+            Start with <Link to="/setup/profile">school setup</Link>, then add your{' '}
+            <Link to="/settings/holidays">holidays</Link>.
+          </div>
+        )}
+      </div>
+    </Shell>
+  );
+}
+
+function PickSchool() {
+  const { me, pickSchool } = useSession();
+  return (
+    <div className="page narrow">
+      <div className="brand">Attloc</div>
+      <div className="card">
+        <h2>Choose a school</h2>
+        {me?.memberships.map((m) => (
+          <button key={m.schoolId} className="secondary" onClick={() => pickSchool(m.schoolId)}>
+            {m.schoolName} · {m.roles.join(', ')}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function App() {
+  const { me, loading, schoolId, roles } = useSession();
+
+  if (loading) return <div className="page narrow">Loading…</div>;
+
+  if (!me) {
+    return (
+      <Routes>
+        <Route path="/register" element={<Register />} />
+        <Route path="*" element={<SignIn />} />
+      </Routes>
+    );
+  }
+
+  if (!schoolId) {
+    if (me.memberships.length === 0) {
+      return (
+        <div className="page narrow">
+          <div className="card">
+            <h2>No school yet</h2>
+            <div>Your number is not linked to an active school. Please ask your school office.</div>
+          </div>
+        </div>
+      );
+    }
+    return <PickSchool />;
+  }
+
+  const isAdmin = roles.includes('admin');
+  return (
+    <Routes>
+      <Route path="/home" element={<Home />} />
+      <Route path="/schools" element={<PickSchool />} />
+      {isAdmin && (
+        <>
+          <Route path="/setup/profile" element={<SetupProfile />} />
+          <Route path="/setup/year" element={<SetupYear />} />
+          <Route path="/setup/classes" element={<SetupClasses />} />
+          <Route
+            path="/settings/holidays"
+            element={
+              <Shell>
+                <Holidays />
+              </Shell>
+            }
+          />
+        </>
+      )}
+      <Route path="*" element={<Navigate to="/home" replace />} />
+    </Routes>
   );
 }
