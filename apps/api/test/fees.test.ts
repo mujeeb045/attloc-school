@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, eq, sql, yearRollover } from '@attloc/db';
+import { applyLateFees, auditLog, eq, sql, yearRollover } from '@attloc/db';
 import type { Auth } from '../src/auth.js';
 import { as, seedSchool, startHarness, type Harness } from './harness.js';
 
@@ -264,6 +264,57 @@ describe('concessions (FR-FEE-04)', () => {
       reason: 'Given by mistake',
     });
     expect(undo.json().balancePaise).toBe(before.balancePaise);
+  });
+});
+
+describe('late fees (FR-FEE-04)', () => {
+  it('charges the fixed late fee once after the grace days, and can be waived', async () => {
+    // Asha's Term 2 (due 15 Aug, 7 grace days) is unpaid.
+    const term2Of = (f: { dues: { label: string; lateFeePaise: number }[] }) =>
+      f.dues.find((d) => d.label.endsWith('Term 2'))!;
+    await applyLateFees(h.platform, '2026-08-22');
+    expect(term2Of(await fees(asha)).lateFeePaise).toBe(0);
+    await applyLateFees(h.platform, '2026-08-23');
+    const f = await fees(asha);
+    const term2 = term2Of(f) as { id: string; lateFeePaise: number; label: string };
+    expect(term2.lateFeePaise).toBe(50_000);
+    expect(f.ledger.at(-1)).toMatchObject({ entryType: 'late_fee', debitPaise: 50_000 });
+    await applyLateFees(h.platform, '2026-09-30');
+    expect((await fees(asha)).balancePaise).toBe(f.balancePaise);
+
+    const waived = await call(accountant, 'POST', `/dues/${term2.id}/waive-late-fee`, {
+      reason: 'Parent was in hospital',
+    });
+    expect(waived.json().balancePaise).toBe(f.balancePaise - 50_000);
+    await applyLateFees(h.platform, '2026-10-30');
+    expect((await fees(asha)).balancePaise).toBe(f.balancePaise - 50_000);
+  });
+});
+
+describe('fee reports (FR-FEE-09)', () => {
+  it('totals collection by mode, leaving cancelled receipts out of the total', async () => {
+    const r = (
+      await call(accountant, 'GET', '/fee-reports/collection?from=2026-01-01&to=2026-12-31')
+    ).json();
+    expect(r.cancelled).toBe(1);
+    expect(r.byMode.upi).toBe(900_000);
+    expect(r.rows.length).toBe(r.receipts + 1);
+    expect(
+      (await call(teacher, 'GET', '/fee-reports/collection?from=2026-01-01&to=2026-12-31'))
+        .statusCode,
+    ).toBe(403);
+  });
+
+  it('lists students who owe, with what is overdue, and class totals', async () => {
+    const r = (await call(accountant, 'GET', '/fee-reports/dues')).json();
+    expect(r.students.map((s: { studentName: string }) => s.studentName).sort()).toEqual([
+      'Asha',
+      'Ravi',
+    ]);
+    expect(r.byClass).toEqual([expect.objectContaining({ className: '3', students: 2 })]);
+    expect(r.totalOutstandingPaise).toBe(
+      r.students.reduce((s: number, x: { outstandingPaise: number }) => s + x.outstandingPaise, 0),
+    );
   });
 });
 

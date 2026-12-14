@@ -122,6 +122,7 @@ export async function studentFees(tx: Tx, studentId: string) {
       dueOn: studentDue.dueOn,
       amountPaise: studentDue.amountPaise,
       lateFeePaise: studentDue.lateFeePaise,
+      lateFeeWaived: studentDue.lateFeeWaived,
       paidPaise: studentDue.paidPaise,
       concessionPaise: studentDue.concessionPaise,
       status: studentDue.status,
@@ -489,6 +490,43 @@ export function registerPayments(app: FastifyInstance) {
       return studentFees(tx, due.studentId);
     });
     return reply.code(201).send(out);
+  });
+
+  /** Waive a due's late fee with a reason; it is not charged again on that due. */
+  app.post('/dues/:id/waive-late-fee', { preHandler: OFFICE }, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const { reason } = cancelInput.parse(req.body);
+    return inSchool(app, req, async (tx) => {
+      const [due] = await tx.select().from(studentDue).where(eq(studentDue.id, id)).for('update');
+      if (!due) throw notFound('Due');
+      // Only the unpaid part of the late fee can be taken off.
+      const waive = Math.min(due.lateFeePaise, outstanding(due));
+      await tx
+        .update(studentDue)
+        .set({
+          lateFeePaise: due.lateFeePaise - waive,
+          lateFeeWaived: true,
+          status: dueStatusFor({ ...due, lateFeePaise: due.lateFeePaise - waive }),
+          ...stamp(req, 'update'),
+        })
+        .where(eq(studentDue.id, id));
+      if (waive > 0) {
+        await postLedger(tx, {
+          schoolId: due.schoolId,
+          studentId: due.studentId,
+          academicYearId: due.academicYearId,
+          entryType: 'late_fee_waiver',
+          creditPaise: waive,
+          sourceTable: 'student_due',
+          sourceId: id,
+          narration: `Late fee waived on ${due.label}: ${reason}`,
+          postedOn: todayIst(),
+          postedBy: authOf(req).userId,
+        });
+      }
+      await audit(tx, req, 'update', 'student_due', id, { lateFeeWaived: waive, reason });
+      return studentFees(tx, due.studentId);
+    });
   });
 
   /** Undo a concession that was given by mistake, only while the due is still unpaid. */

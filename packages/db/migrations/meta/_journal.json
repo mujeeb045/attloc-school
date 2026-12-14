@@ -134,6 +134,13 @@
       "when": 1797287893276,
       "tag": "0018_fees_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797288274491,
+      "tag": "0019_late_fee_waived",
+      "breakpoints": true
     }
   ]
 }

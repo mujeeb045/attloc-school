@@ -1,5 +1,5 @@
 import type { PgBoss } from 'pg-boss';
-import { purgeOldEnquiries, runDueRollovers, type Db } from '@attloc/db';
+import { applyLateFees, purgeOldEnquiries, runDueRollovers, type Db } from '@attloc/db';
 
 /**
  * Every background job type lives here so the API (which sends) and the worker (which runs)
@@ -9,6 +9,7 @@ export const QUEUES = {
   heartbeat: 'system.heartbeat',
   yearRollover: 'school.year-rollover',
   enquiryPurge: 'retention.enquiry-purge',
+  lateFees: 'fees.late-fees',
 } as const;
 
 export async function registerQueues(
@@ -39,4 +40,13 @@ export async function registerQueues(
     if (removed > 0) log(`old enquiries removed: ${removed}`);
   });
   await boss.schedule(QUEUES.enquiryPurge, '30 2 * * *', null, { tz: 'Asia/Kolkata' });
+
+  // Late fees on overdue dues, once a night after the rollover job (FR-FEE-04).
+  await boss.createQueue(QUEUES.lateFees);
+  await boss.work(QUEUES.lateFees, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const charged = await applyLateFees(db, today);
+    if (charged > 0) log(`late fees charged on ${charged} dues`);
+  });
+  await boss.schedule(QUEUES.lateFees, '45 0 * * *', null, { tz: 'Asia/Kolkata' });
 }

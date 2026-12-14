@@ -1,0 +1,1 @@
+ALTER TABLE "student_due" ADD COLUMN "late_fee_waived" boolean DEFAULT false NOT NULL;

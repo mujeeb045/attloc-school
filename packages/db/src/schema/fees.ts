@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  boolean,
   check,
   date,
   foreignKey,
@@ -227,6 +228,8 @@ export const studentDue = pgTable(
     paidPaise: paise('paid_paise').notNull().default(0),
     concessionPaise: paise('concession_paise').notNull().default(0),
     lateFeePaise: paise('late_fee_paise').notNull().default(0),
+    /** The office waived the late fee: it is not charged again on this due. */
+    lateFeeWaived: boolean('late_fee_waived').notNull().default(false),
     status: dueStatus('status').notNull().default('open'),
     ...auditColumns(),
   },

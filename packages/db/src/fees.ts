@@ -1,9 +1,10 @@
 import { and, asc, eq, inArray, sql } from 'drizzle-orm';
-import type { Tx } from './client.js';
+import type { Db, Tx } from './client.js';
 import {
   feeHead,
   feeStructure,
   feeStructureItem,
+  lateFeeRule,
   ledgerEntry,
   studentDue,
   studentFeeOption,
@@ -204,4 +205,68 @@ export function openDues(tx: Tx, studentId: string) {
       and(eq(studentDue.studentId, studentId), inArray(studentDue.status, ['open', 'part_paid'])),
     )
     .orderBy(asc(studentDue.dueOn), asc(studentDue.createdAt));
+}
+
+/** Whole days from one "YYYY-MM-DD" to another. */
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/**
+ * Late fees (FR-FEE-04), run nightly as the platform role across schools. A due that is
+ * still unpaid after its due date plus the grace days gets the structure's late fee: a fixed
+ * amount once, or an amount per day late up to the cap. Only the increase since the last
+ * run is posted, as one ledger entry. Waived dues are left alone.
+ */
+export async function applyLateFees(db: Db, today: string): Promise<number> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .select({
+        due: studentDue,
+        kind: lateFeeRule.kind,
+        amountPaise: lateFeeRule.amountPaise,
+        graceDays: lateFeeRule.graceDays,
+        maxPaise: lateFeeRule.maxPaise,
+      })
+      .from(studentDue)
+      .innerJoin(feeStructureItem, eq(feeStructureItem.id, studentDue.feeStructureItemId))
+      .innerJoin(lateFeeRule, eq(lateFeeRule.feeStructureId, feeStructureItem.feeStructureId))
+      .where(
+        and(
+          inArray(studentDue.status, ['open', 'part_paid']),
+          eq(studentDue.lateFeeWaived, false),
+          sql`${studentDue.dueOn} + ${lateFeeRule.graceDays} < ${today}::date`,
+        ),
+      )
+      .for('update', { of: studentDue });
+    let charged = 0;
+    for (const r of rows) {
+      const late = daysBetween(r.due.dueOn, today) - r.graceDays;
+      let target = r.kind === 'fixed' ? r.amountPaise : r.amountPaise * late;
+      if (r.maxPaise != null) target = Math.min(target, r.maxPaise);
+      const add = target - r.due.lateFeePaise;
+      if (add <= 0) continue;
+      const next = { ...r.due, lateFeePaise: target };
+      await tx
+        .update(studentDue)
+        .set({ lateFeePaise: target, status: dueStatusFor(next) })
+        .where(eq(studentDue.id, r.due.id));
+      await postLedger(tx, {
+        schoolId: r.due.schoolId,
+        studentId: r.due.studentId,
+        academicYearId: r.due.academicYearId,
+        entryType: 'late_fee',
+        debitPaise: add,
+        sourceTable: 'student_due',
+        sourceId: r.due.id,
+        narration:
+          r.kind === 'fixed'
+            ? `Late fee on ${r.due.label}`
+            : `Late fee on ${r.due.label} (${late} days)`,
+        postedOn: today,
+        postedBy: null,
+      });
+      charged += 1;
+    }
+    return charged;
+  });
 }
