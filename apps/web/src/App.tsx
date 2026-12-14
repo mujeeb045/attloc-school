@@ -1,6 +1,7 @@
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
 import { useSession } from './session';
 import { ClassesTeachers } from './pages/ClassesTeachers';
+import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
 import { Holidays } from './pages/Holidays';
 import { Register } from './pages/Register';
 import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
@@ -22,6 +23,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         <nav className="nav" aria-label="Main">
           <NavLink to="/home">Home</NavLink>
           <NavLink to="/students">Students</NavLink>
+          {(isAdmin || roles.includes('accountant')) && (
+            <NavLink to="/enquiries">Enquiries</NavLink>
+          )}
           {isAdmin && <NavLink to="/setup/profile">Setup</NavLink>}
           {isAdmin && <NavLink to="/settings/classes">Classes and teachers</NavLink>}
           {isAdmin && <NavLink to="/settings/holidays">Holidays</NavLink>}
@@ -120,6 +124,34 @@ export function App() {
           </Shell>
         }
       />
+      {canSeeStaff && (
+        <>
+          <Route
+            path="/enquiries"
+            element={
+              <Shell>
+                <EnquiryList />
+              </Shell>
+            }
+          />
+          <Route
+            path="/enquiries/new"
+            element={
+              <Shell>
+                <NewEnquiry />
+              </Shell>
+            }
+          />
+          <Route
+            path="/enquiries/:id"
+            element={
+              <Shell>
+                <EnquiryPage />
+              </Shell>
+            }
+          />
+        </>
+      )}
       {canSeeStaff && (
         <Route
           path="/students/import"

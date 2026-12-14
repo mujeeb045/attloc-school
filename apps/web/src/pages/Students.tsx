@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { StudentDocuments } from './StudentDocuments';
 import { api, errorText, type AcademicYear, type SchoolClass, type Section } from '../api';
 
@@ -251,6 +251,51 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
+  // Admitting from an approved enquiry (CHG-18): fill the form in from it.
+  const [search] = useSearchParams();
+  const enquiryChildId = search.get('enquiryChild') ?? undefined;
+  const [fromEnquiry, setFromEnquiry] = useState<string>();
+  useEffect(() => {
+    if (!enquiryChildId) return;
+    api<{
+      name: string;
+      dob: string | null;
+      gender: string | null;
+      classId: string;
+      currentSchool: string | null;
+      enquiry: {
+        enquiryNo: string;
+        academicYearId: string;
+        parentName: string;
+        relation: Parent['relation'];
+        mobile: string;
+      };
+    }>('GET', `/v1/enquiry-children/${enquiryChildId}`)
+      .then((c) => {
+        const [first, ...rest] = c.name.split(/\s+/);
+        setFromEnquiry(c.enquiry.enquiryNo);
+        setYearChoice(c.enquiry.academicYearId);
+        setF((cur) => ({
+          ...cur,
+          firstName: first ?? '',
+          lastName: rest.join(' '),
+          dob: c.dob ?? '',
+          gender: c.gender ?? '',
+          classId: c.classId,
+          previousSchool: c.currentSchool ?? '',
+        }));
+        setParents([
+          {
+            ...emptyParent(c.enquiry.relation),
+            name: c.enquiry.parentName,
+            mobile: c.enquiry.mobile,
+          },
+          emptyParent(c.enquiry.relation === 'mother' ? 'father' : 'mother'),
+        ]);
+      })
+      .catch((err) => setError(errorText(err)));
+  }, [enquiryChildId]);
+
   useEffect(() => {
     api<{ admissionNo: string }>('GET', '/v1/students/next-admission-no')
       .then((r) => setF((cur) => (cur.admissionNo ? cur : { ...cur, admissionNo: r.admissionNo })))
@@ -305,6 +350,7 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
         })),
         ...(Object.values(sensitive).some(Boolean) ? { sensitive } : {}),
         ...(isAdmin && f.health.trim() ? { health: f.health.trim() } : {}),
+        ...(enquiryChildId ? { enquiryChildId } : {}),
       });
       navigate(`/students/${created.id}`);
     } catch (err) {
@@ -317,6 +363,7 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
   return (
     <form className="card" onSubmit={save}>
       <h1>Add student</h1>
+      {fromEnquiry && <div className="ok">Admitting from enquiry {fromEnquiry}.</div>}
       <h2>Class</h2>
       <div className="row">
         {futureYears.length > 0 && (
@@ -324,7 +371,7 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
             <label htmlFor="year">Year</label>
             <select
               id="year"
-              value={yearChoice ?? ''}
+              value={futureYears.some((y) => y.id === yearChoice) ? yearChoice : ''}
               onChange={(e) => {
                 setYearChoice(e.target.value || undefined);
                 setF({ ...f, sectionId: '' });
@@ -370,7 +417,7 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
           <input id="roll" inputMode="numeric" value={f.rollNo} onChange={set('rollNo')} />
         </div>
       </div>
-      {yearChoice && (
+      {futureYears.some((y) => y.id === yearChoice) && (
         <div className="hint">
           The student is listed under “Joining next year” until the year starts. Fees and attendance
           begin then.
