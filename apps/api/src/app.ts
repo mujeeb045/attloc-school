@@ -8,6 +8,7 @@ import type { OtpSender } from './modules/auth/otp-sender.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
 import { setupModule } from './modules/setup/index.js';
+import { staffRoutes } from './modules/staff/routes.js';
 
 export interface AppDeps {
   /** Row-level-security bound database (attloc_app). */
@@ -88,6 +89,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     prefix: '/v1',
   });
   app.register(setupModule, { prefix: '/v1' });
+  app.register(staffRoutes, { prefix: '/v1' });
 
   return app;
 }

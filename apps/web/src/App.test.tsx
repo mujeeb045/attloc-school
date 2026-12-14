@@ -199,3 +199,54 @@ describe('parseSections', () => {
     expect(parseSections(input)).toEqual(expected);
   });
 });
+
+describe('staff page', () => {
+  it('adds a teacher and shows them as not signed in yet', async () => {
+    let staff: Record<string, unknown>[] = [
+      {
+        id: 'st1',
+        name: 'Ayesha',
+        mobile: '9876543210',
+        jobTitle: 'Principal',
+        status: 'active',
+        roles: ['admin'],
+        canApproveAdmissions: true,
+        loginStatus: 'active',
+      },
+    ];
+    const calls = mockApi({
+      'GET /v1/me': () => ({ body: me }),
+      'GET /v1/staff': () => ({ body: staff }),
+      'POST /v1/staff': (b) => {
+        const body = b as { name: string; mobile: string; roles: string[] };
+        staff = [
+          ...staff,
+          {
+            id: 'st2',
+            name: body.name,
+            mobile: body.mobile,
+            jobTitle: null,
+            status: 'active',
+            roles: body.roles,
+            canApproveAdmissions: false,
+            loginStatus: 'invited',
+          },
+        ];
+        return { status: 201, body: staff[1] };
+      },
+    });
+    const user = userEvent.setup();
+    renderApp('/settings/staff');
+    expect(await screen.findByText('Admin · approves admissions')).toBeDefined();
+    await user.type(screen.getByLabelText('Name'), 'Farida Begum');
+    await user.type(screen.getByLabelText('Mobile'), '9100000001');
+    await user.click(screen.getByRole('button', { name: 'Add staff member' }));
+    expect(await screen.findByText('Teacher · not signed in yet')).toBeDefined();
+    expect(calls.find((c) => c.key === 'POST /v1/staff')!.body).toEqual({
+      name: 'Farida Begum',
+      mobile: '9100000001',
+      roles: ['teacher'],
+      canApproveAdmissions: false,
+    });
+  });
+});

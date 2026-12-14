@@ -10,6 +10,7 @@ import {
   school,
   schoolMembership,
   sql,
+  staffMember,
   userAccount,
   type Db,
 } from '@attloc/db';
@@ -504,12 +505,24 @@ export class AuthService {
           updatedBy: user!.id,
         })
         .returning({ id: school.id });
-      await tx.insert(schoolMembership).values({
+      const [membership] = await tx
+        .insert(schoolMembership)
+        .values({
+          schoolId: created!.id,
+          userId: user!.id,
+          roles: ['admin'],
+          canApproveAdmissions: true,
+          status: 'active',
+          createdBy: user!.id,
+          updatedBy: user!.id,
+        })
+        .returning({ id: schoolMembership.id });
+      await tx.insert(staffMember).values({
         schoolId: created!.id,
         userId: user!.id,
-        roles: ['admin'],
-        canApproveAdmissions: true,
-        status: 'active',
+        membershipId: membership!.id,
+        name: form.adminName,
+        mobile: ch.mobile,
         createdBy: user!.id,
         updatedBy: user!.id,
       });

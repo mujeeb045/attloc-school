@@ -1,13 +1,16 @@
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
 import { useSession } from './session';
+import { ClassesTeachers } from './pages/ClassesTeachers';
 import { Holidays } from './pages/Holidays';
 import { Register } from './pages/Register';
 import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
 import { SignIn } from './pages/SignIn';
+import { Staff } from './pages/Staff';
 
 /** Signed in and working in one school: the office shell. */
 function Shell({ children }: { children: React.ReactNode }) {
-  const { me, schoolId, signOut } = useSession();
+  const { me, schoolId, roles, signOut } = useSession();
+  const isAdmin = roles.includes('admin');
   const school = me?.memberships.find((m) => m.schoolId === schoolId);
   return (
     <div className="page">
@@ -15,8 +18,12 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="title">Attloc · {school?.schoolName}</div>
         <nav className="nav" aria-label="Main">
           <NavLink to="/home">Home</NavLink>
-          <NavLink to="/setup/profile">Setup</NavLink>
-          <NavLink to="/settings/holidays">Holidays</NavLink>
+          {isAdmin && <NavLink to="/setup/profile">Setup</NavLink>}
+          {isAdmin && <NavLink to="/settings/classes">Classes and teachers</NavLink>}
+          {isAdmin && <NavLink to="/settings/holidays">Holidays</NavLink>}
+          {(isAdmin || roles.includes('accountant')) && (
+            <NavLink to="/settings/staff">Staff</NavLink>
+          )}
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           <button className="link" onClick={() => void signOut()}>
             Sign out
@@ -68,6 +75,7 @@ function PickSchool() {
 
 export function App() {
   const { me, loading, schoolId, roles } = useSession();
+  const membershipId = me?.memberships.find((m) => m.schoolId === schoolId)?.membershipId;
 
   if (loading) return <div className="page narrow">Loading…</div>;
 
@@ -95,6 +103,7 @@ export function App() {
   }
 
   const isAdmin = roles.includes('admin');
+  const canSeeStaff = isAdmin || roles.includes('accountant');
   return (
     <Routes>
       <Route path="/home" element={<Home />} />
@@ -105,6 +114,14 @@ export function App() {
           <Route path="/setup/year" element={<SetupYear />} />
           <Route path="/setup/classes" element={<SetupClasses />} />
           <Route
+            path="/settings/classes"
+            element={
+              <Shell>
+                <ClassesTeachers />
+              </Shell>
+            }
+          />
+          <Route
             path="/settings/holidays"
             element={
               <Shell>
@@ -113,6 +130,16 @@ export function App() {
             }
           />
         </>
+      )}
+      {canSeeStaff && (
+        <Route
+          path="/settings/staff"
+          element={
+            <Shell>
+              <Staff canEdit={isAdmin} myMembershipId={membershipId} />
+            </Shell>
+          }
+        />
       )}
       <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
