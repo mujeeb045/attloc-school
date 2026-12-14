@@ -9,6 +9,8 @@ const envSchema = z.object({
   DATABASE_URL: z.string().url(),
   /** Login user that is a member of attloc_platform (Super Admin and sign-in lookups). */
   PLATFORM_DATABASE_URL: z.string().url(),
+  /** Server secret for OTP hashes. Generate with: openssl rand -base64 48 */
+  AUTH_SECRET: z.string().min(32, 'AUTH_SECRET must be at least 32 characters'),
 });
 
 export type Config = z.infer<typeof envSchema>;
