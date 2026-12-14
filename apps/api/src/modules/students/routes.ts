@@ -462,7 +462,11 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     const created = await inSchool(app, req, async (tx) => {
       const year = await resolveYear(tx, input.enrolment.academicYearId);
       await checkPlacement(tx, year.id, input.enrolment.classId, input.enrolment.sectionId);
-      const joining = year.startsOn > todayIst();
+      // Joining = admitted for a later year than the current one (H2). A school setting up
+      // before its current year starts still gets ordinary, active students.
+      const joining = !year.isCurrent && year.startsOn > todayIst();
+      const admittedOn = input.admittedOn ?? (joining ? year.startsOn : todayIst());
+      const fromDate = admittedOn > year.startsOn ? admittedOn : year.startsOn;
       const {
         enrolment: place,
         guardians: parents,
@@ -478,7 +482,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
           ...fields,
           schoolId: auth.schoolId,
           admissionNo: admissionNo ?? (await nextAdmissionNo(tx)),
-          admittedOn: fields.admittedOn ?? (joining ? year.startsOn : todayIst()),
+          admittedOn,
           ...stamp(req, 'create'),
         })
         .returning({ id: student.id });
@@ -491,7 +495,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
         classId: place.classId,
         sectionId: place.sectionId ?? null,
         rollNo: place.rollNo ?? null,
-        fromDate: joining ? year.startsOn : (fields.admittedOn ?? todayIst()),
+        fromDate,
         status: joining ? 'joining' : 'active',
         ...stamp(req, 'create'),
       });

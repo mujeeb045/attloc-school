@@ -6,6 +6,7 @@ import { Register } from './pages/Register';
 import { SetupClasses, SetupProfile, SetupYear } from './pages/Setup';
 import { SignIn } from './pages/SignIn';
 import { Staff } from './pages/Staff';
+import { AddStudent, StudentList, StudentProfilePage } from './pages/Students';
 
 /** Signed in and working in one school: the office shell. */
 function Shell({ children }: { children: React.ReactNode }) {
@@ -18,6 +19,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <div className="title">Attloc · {school?.schoolName}</div>
         <nav className="nav" aria-label="Main">
           <NavLink to="/home">Home</NavLink>
+          <NavLink to="/students">Students</NavLink>
           {isAdmin && <NavLink to="/setup/profile">Setup</NavLink>}
           {isAdmin && <NavLink to="/settings/classes">Classes and teachers</NavLink>}
           {isAdmin && <NavLink to="/settings/holidays">Holidays</NavLink>}
@@ -42,8 +44,8 @@ function Home() {
       <div className="card">
         <h1>Welcome, {me?.user.displayName ?? 'there'}</h1>
         <div>
-          You are signed in as {roles.join(' and ')}. Students, fees and attendance screens arrive
-          in the next updates.
+          You are signed in as {roles.join(' and ')}. Fees and attendance screens arrive in the next
+          updates.
         </div>
         {roles.includes('admin') && (
           <div>
@@ -108,6 +110,32 @@ export function App() {
     <Routes>
       <Route path="/home" element={<Home />} />
       <Route path="/schools" element={<PickSchool />} />
+      <Route
+        path="/students"
+        element={
+          <Shell>
+            <StudentList canAdd={canSeeStaff} />
+          </Shell>
+        }
+      />
+      {canSeeStaff && (
+        <Route
+          path="/students/new"
+          element={
+            <Shell>
+              <AddStudent isAdmin={isAdmin} />
+            </Shell>
+          }
+        />
+      )}
+      <Route
+        path="/students/:id"
+        element={
+          <Shell>
+            <StudentProfilePage isAdmin={isAdmin} isOffice={canSeeStaff} />
+          </Shell>
+        }
+      />
       {isAdmin && (
         <>
           <Route path="/setup/profile" element={<SetupProfile />} />

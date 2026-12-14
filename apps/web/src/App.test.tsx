@@ -250,3 +250,91 @@ describe('staff page', () => {
     });
   });
 });
+
+describe('students', () => {
+  const profile = {
+    id: 'stu1',
+    admissionNo: '1001',
+    firstName: 'Aarav',
+    lastName: 'Sharma',
+    dob: null,
+    gender: 'male',
+    address: null,
+    admittedOn: '2026-12-14',
+    status: 'active',
+    leftOn: null,
+    leftReason: null,
+    enrolment: {
+      yearLabel: '2026-27',
+      classId: 'c1',
+      className: '1',
+      sectionId: 'sa',
+      sectionName: 'A',
+      rollNo: null,
+      status: 'active',
+    },
+    guardians: [
+      {
+        id: 'g1',
+        relation: 'father',
+        name: 'Rohit Sharma',
+        mobile: '9811100001',
+        email: null,
+        occupation: null,
+        aadhaar: null,
+        isPrimary: true,
+        receivesMessages: true,
+        appStatus: 'invited',
+      },
+    ],
+    sensitive: { aadhaar: 'XXXX XXXX 0123', bloodGroup: null },
+    hasHealthNotes: false,
+    canViewHealth: true,
+  };
+
+  it('adds a student with the father as main contact and opens the profile', async () => {
+    const calls = mockApi({
+      'GET /v1/me': () => ({ body: me }),
+      'GET /v1/academic-years': () => ({
+        body: [{ id: 'y1', label: '2026-27', isCurrent: true, status: 'active' }],
+      }),
+      'GET /v1/classes': () => ({
+        body: [{ id: 'c1', name: '1', sortOrder: 1, status: 'active' }],
+      }),
+      'GET /v1/sections': () => ({
+        body: [{ id: 'sa', academicYearId: 'y1', classId: 'c1', className: '1', name: 'A' }],
+      }),
+      'GET /v1/students/next-admission-no': () => ({ body: { admissionNo: '1001' } }),
+      'POST /v1/students': () => ({ status: 201, body: profile }),
+      'GET /v1/students/stu1': () => ({ body: profile }),
+    });
+    const user = userEvent.setup();
+    renderApp('/students/new');
+    await waitFor(() =>
+      expect(screen.getByLabelText('Admission no.')).toHaveProperty('value', '1001'),
+    );
+    await user.selectOptions(await screen.findByLabelText('Class'), 'c1');
+    await user.selectOptions(screen.getByLabelText('Section'), 'sa');
+    await user.type(screen.getByLabelText('First name'), 'Aarav');
+    await user.type(screen.getByLabelText('Last name'), 'Sharma');
+    await user.type(screen.getByLabelText('Father’s name'), 'Rohit Sharma');
+    await user.type(screen.getByLabelText('Father’s mobile'), '9811100001');
+    await user.click(screen.getByRole('button', { name: 'Save student' }));
+    expect(await screen.findByText('XXXX XXXX 0123')).toBeDefined();
+    expect(calls.find((c) => c.key === 'POST /v1/students')!.body).toEqual({
+      admissionNo: '1001',
+      firstName: 'Aarav',
+      lastName: 'Sharma',
+      enrolment: { classId: 'c1', sectionId: 'sa' },
+      guardians: [
+        {
+          relation: 'father',
+          name: 'Rohit Sharma',
+          mobile: '9811100001',
+          receivesMessages: true,
+          isPrimary: true,
+        },
+      ],
+    });
+  });
+});

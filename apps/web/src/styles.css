@@ -94,9 +94,19 @@ select {
   box-sizing: border-box;
   width: 100%;
 }
-input[type='checkbox'] {
+input[type='checkbox'],
+input[type='radio'] {
   width: 18px;
   height: 18px;
+}
+textarea {
+  padding: 10px 12px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  font: inherit;
+  font-size: 15px;
+  box-sizing: border-box;
+  width: 100%;
 }
 .check {
   display: flex;
@@ -113,6 +123,17 @@ button {
   cursor: pointer;
   min-height: 44px;
 }
+a.button {
+  display: inline-flex;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 0 18px;
+  border-radius: 8px;
+  min-height: 44px;
+  text-decoration: none;
+}
+a.button.primary,
 button.primary {
   background: var(--accent);
   color: #fff;

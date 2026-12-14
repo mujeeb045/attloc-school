@@ -176,6 +176,24 @@ describe('adding students (FR-STU-01, FR-STU-02, FR-ACC-06)', () => {
     expect(res.json().admittedOn).toBe('2027-04-01');
   });
 
+  it('keeps students active when a school sets up before its current year starts', async () => {
+    const year = (await call(otherAdmin, 'POST', '/academic-years', { startYear: 2027 })).json();
+    expect(year.isCurrent).toBe(true);
+    const [cls] = (await call(otherAdmin, 'POST', '/classes', { names: ['1'] })).json();
+    const res = await call(
+      otherAdmin,
+      'POST',
+      '/students',
+      newStudent({
+        firstName: 'Imaan',
+        enrolment: { classId: cls.id },
+        guardians: [{ relation: 'father', name: 'Imran', mobile: '9811100031' }],
+      }),
+    );
+    expect(res.statusCode).toBe(201);
+    expect(res.json().enrolment).toMatchObject({ status: 'active', fromDate: '2027-04-01' });
+  });
+
   it('lets only the office add students', async () => {
     const res = await call(classTeacher, 'POST', '/students', newStudent({ firstName: 'X' }));
     expect(res.statusCode).toBe(403);
@@ -219,7 +237,8 @@ describe('adding students (FR-STU-01, FR-STU-02, FR-ACC-06)', () => {
     });
 
     it("never shows another school's students", async () => {
-      expect((await call(otherAdmin, 'GET', '/students?status=all')).json().total).toBe(0);
+      const theirs = (await call(otherAdmin, 'GET', '/students?status=all')).json();
+      expect(theirs.students.map((x: { firstName: string }) => x.firstName)).toEqual(['Imaan']);
       expect((await call(otherAdmin, 'GET', `/students/${aaravId}`)).statusCode).toBe(404);
     });
   });
