@@ -22,6 +22,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { loginFor } from '../../logins.js';
 import { idParam } from '../setup/common.js';
+import { registerStudentImport } from './import.js';
 import {
   createStudent,
   guardianInput,
@@ -58,6 +59,7 @@ function todayIst(now = new Date()): string {
 const maskAadhaar = (last4: string | null) => (last4 ? `XXXX XXXX ${last4}` : null);
 
 type SensitiveInput = z.infer<typeof sensitiveFields>;
+export type CreateStudent = z.infer<typeof createStudent>;
 
 async function resolveYear(tx: Tx, yearId?: string) {
   const [year] = await tx
@@ -272,6 +274,95 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     return String(BigInt(row.max ?? '0') + 1n);
   }
 
+  /** Save one new student with their place, parents and optional sensitive data. */
+  async function insertStudent(
+    tx: Tx,
+    req: FastifyRequest,
+    input: CreateStudent,
+    logins: string[],
+    year: typeof academicYear.$inferSelect,
+  ): Promise<string> {
+    const auth = authOf(req);
+    // Joining = admitted for a later year than the current one (H2). A school setting up
+    // before its current year starts still gets ordinary, active students.
+    const joining = !year.isCurrent && year.startsOn > todayIst();
+    const admittedOn = input.admittedOn ?? (joining ? year.startsOn : todayIst());
+    const fromDate = admittedOn > year.startsOn ? admittedOn : year.startsOn;
+    const {
+      enrolment: place,
+      guardians: parents,
+      sensitive,
+      health,
+      admissionNo,
+      ...fields
+    } = input;
+
+    const [s] = await tx
+      .insert(student)
+      .values({
+        ...fields,
+        schoolId: auth.schoolId,
+        admissionNo: admissionNo ?? (await nextAdmissionNo(tx)),
+        admittedOn,
+        ...stamp(req, 'create'),
+      })
+      .returning({ id: student.id });
+    const studentId = s!.id;
+
+    await tx.insert(enrolment).values({
+      schoolId: auth.schoolId,
+      studentId,
+      academicYearId: year.id,
+      classId: place.classId,
+      sectionId: place.sectionId ?? null,
+      rollNo: place.rollNo ?? null,
+      fromDate,
+      status: joining ? 'joining' : 'active',
+      ...stamp(req, 'create'),
+    });
+
+    if (sensitive || health) {
+      await tx.insert(studentSensitive).values({
+        schoolId: auth.schoolId,
+        studentId,
+        ...sensitiveColumns(sensitive ?? {}),
+        ...(health
+          ? {
+              healthEncrypted: cipher.encrypt(health),
+              hasHealthNotes: true,
+              healthUpdatedBy: auth.userId,
+              healthUpdatedAt: new Date(),
+            }
+          : {}),
+        ...stamp(req, 'create'),
+      });
+    }
+
+    const noPrimary = !parents.some((p) => p.isPrimary);
+    for (const [i, p] of parents.entries()) {
+      const guardianId = await upsertGuardian(tx, req, p, logins[i]!);
+      await tx.insert(studentGuardian).values({
+        schoolId: auth.schoolId,
+        studentId,
+        guardianId,
+        relation: p.relation,
+        isPrimary: p.isPrimary || (noPrimary && i === 0),
+        receivesMessages: p.receivesMessages,
+        ...stamp(req, 'create'),
+      });
+    }
+
+    // Never put Aadhaar or health notes in the audit trail.
+    await audit(tx, req, 'create', 'student', studentId, {
+      admissionNo: admissionNo ?? null,
+      name: [fields.firstName, fields.lastName].filter(Boolean).join(' '),
+      classId: place.classId,
+      sectionId: place.sectionId ?? null,
+      joining,
+    });
+    return studentId;
+  }
+
   async function profile(tx: Tx, req: FastifyRequest, id: string) {
     const auth = authOf(req);
     const [s] = await tx.select().from(student).where(eq(student.id, id));
@@ -330,6 +421,8 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       canViewHealth,
     };
   }
+
+  registerStudentImport(app, insertStudent);
 
   /** Search and list (FR-STU-04): name (partial or misspelt), admission number or parent mobile. */
   app.get('/students', { preHandler: requireRole(STAFF) }, async (req) => {
@@ -462,83 +555,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     const created = await inSchool(app, req, async (tx) => {
       const year = await resolveYear(tx, input.enrolment.academicYearId);
       await checkPlacement(tx, year.id, input.enrolment.classId, input.enrolment.sectionId);
-      // Joining = admitted for a later year than the current one (H2). A school setting up
-      // before its current year starts still gets ordinary, active students.
-      const joining = !year.isCurrent && year.startsOn > todayIst();
-      const admittedOn = input.admittedOn ?? (joining ? year.startsOn : todayIst());
-      const fromDate = admittedOn > year.startsOn ? admittedOn : year.startsOn;
-      const {
-        enrolment: place,
-        guardians: parents,
-        sensitive,
-        health,
-        admissionNo,
-        ...fields
-      } = input;
-
-      const [s] = await tx
-        .insert(student)
-        .values({
-          ...fields,
-          schoolId: auth.schoolId,
-          admissionNo: admissionNo ?? (await nextAdmissionNo(tx)),
-          admittedOn,
-          ...stamp(req, 'create'),
-        })
-        .returning({ id: student.id });
-      const studentId = s!.id;
-
-      await tx.insert(enrolment).values({
-        schoolId: auth.schoolId,
-        studentId,
-        academicYearId: year.id,
-        classId: place.classId,
-        sectionId: place.sectionId ?? null,
-        rollNo: place.rollNo ?? null,
-        fromDate,
-        status: joining ? 'joining' : 'active',
-        ...stamp(req, 'create'),
-      });
-
-      if (sensitive || health) {
-        await tx.insert(studentSensitive).values({
-          schoolId: auth.schoolId,
-          studentId,
-          ...sensitiveColumns(sensitive ?? {}),
-          ...(health
-            ? {
-                healthEncrypted: cipher.encrypt(health),
-                hasHealthNotes: true,
-                healthUpdatedBy: auth.userId,
-                healthUpdatedAt: new Date(),
-              }
-            : {}),
-          ...stamp(req, 'create'),
-        });
-      }
-
-      const noPrimary = !parents.some((p) => p.isPrimary);
-      for (const [i, p] of parents.entries()) {
-        const guardianId = await upsertGuardian(tx, req, p, logins[i]!);
-        await tx.insert(studentGuardian).values({
-          schoolId: auth.schoolId,
-          studentId,
-          guardianId,
-          relation: p.relation,
-          isPrimary: p.isPrimary || (noPrimary && i === 0),
-          receivesMessages: p.receivesMessages,
-          ...stamp(req, 'create'),
-        });
-      }
-
-      // Never put Aadhaar or health notes in the audit trail.
-      await audit(tx, req, 'create', 'student', studentId, {
-        admissionNo: admissionNo ?? null,
-        name: [fields.firstName, fields.lastName].filter(Boolean).join(' '),
-        classId: place.classId,
-        sectionId: place.sectionId ?? null,
-        joining,
-      });
+      const studentId = await insertStudent(tx, req, input, logins, year);
       return profile(tx, req, studentId);
     });
     return reply.code(201).send(created);
