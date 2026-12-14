@@ -2,6 +2,7 @@ import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
 import { useSession } from './session';
 import { ClassesTeachers } from './pages/ClassesTeachers';
 import { DocumentTypes } from './pages/DocumentTypes';
+import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Attendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
 import { FeeStructure } from './pages/FeeStructure';
 import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
@@ -27,6 +28,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         <nav className="nav" aria-label="Main">
           <NavLink to="/home">Home</NavLink>
           <NavLink to="/students">Students</NavLink>
+          <NavLink to="/attendance">Attendance</NavLink>
           {(isAdmin || roles.includes('accountant')) && <NavLink to="/fees">Fees</NavLink>}
           {(isAdmin || roles.includes('accountant')) && (
             <NavLink to="/enquiries">Enquiries</NavLink>
@@ -123,6 +125,30 @@ export function App() {
     <Routes>
       <Route path="/home" element={<Home />} />
       <Route path="/schools" element={<PickSchool />} />
+      <Route
+        path="/attendance"
+        element={
+          <Shell>
+            <AttendanceHome />
+          </Shell>
+        }
+      />
+      <Route
+        path="/attendance/:id"
+        element={
+          <Shell>
+            <MarkAttendance />
+          </Shell>
+        }
+      />
+      <Route
+        path="/attendance/:id/register"
+        element={
+          <Shell>
+            <AttendanceRegister />
+          </Shell>
+        }
+      />
       <Route
         path="/students"
         element={

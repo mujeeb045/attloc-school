@@ -314,3 +314,52 @@ tr.muted td {
     box-shadow: none;
   }
 }
+
+/* Attendance */
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.segmented button {
+  padding: 4px 10px;
+  font-size: 14px;
+}
+.segmented button.on {
+  color: #fff;
+  border-color: transparent;
+}
+.segmented button.on.present {
+  background: #1f7a3f;
+}
+.segmented button.on.absent {
+  background: #b42318;
+}
+.segmented button.on.late {
+  background: #b54708;
+}
+.segmented button.on.leave,
+.segmented button.on.half_day_leave {
+  background: #3b5bdb;
+}
+table.register th,
+table.register td {
+  padding: 4px 6px;
+  text-align: center;
+  font-size: 13px;
+}
+table.register td:first-child,
+table.register th:first-child {
+  text-align: left;
+  white-space: nowrap;
+}
+table.register .off {
+  background: #eef1f4;
+}
+table.register .code-A {
+  color: #b42318;
+  font-weight: 600;
+}
+table.register .code-L {
+  color: #b54708;
+}
