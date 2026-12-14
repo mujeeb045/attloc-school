@@ -72,6 +72,8 @@ export const createStudent = studentFields
     guardians: z.array(guardianInput).min(1, 'Add at least one parent or guardian').max(4),
     sensitive: sensitiveFields.optional(),
     health: z.string().trim().max(2000).optional(),
+    /** Admitting a child from an approved enquiry (CHG-18). */
+    enquiryChildId: z.uuid().optional(),
   })
   .refine((v) => new Set(v.guardians.map((g) => g.mobile)).size === v.guardians.length, {
     message: 'Two parents have the same mobile number',

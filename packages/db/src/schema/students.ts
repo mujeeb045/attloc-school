@@ -51,6 +51,7 @@ export const student = pgTable(
     idMark1: text('id_mark_1'),
     idMark2: text('id_mark_2'),
     studentMobile: text('student_mobile'),
+    enquiryChildId: uuid('enquiry_child_id'),
     admittedOn: date('admitted_on'),
     status: studentStatus('status').notNull().default('active'),
     leftOn: date('left_on'),

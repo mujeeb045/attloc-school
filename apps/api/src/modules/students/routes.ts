@@ -22,6 +22,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { loginFor } from '../../logins.js';
 import { idParam } from '../setup/common.js';
+import { admitFromEnquiry } from '../enquiries/routes.js';
 import { registerDocuments } from './documents.js';
 import { registerStudentImport } from './import.js';
 import {
@@ -295,6 +296,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
       sensitive,
       health,
       admissionNo,
+      enquiryChildId,
       ...fields
     } = input;
 
@@ -305,10 +307,12 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
         schoolId: auth.schoolId,
         admissionNo: admissionNo ?? (await nextAdmissionNo(tx)),
         admittedOn,
+        enquiryChildId: enquiryChildId ?? null,
         ...stamp(req, 'create'),
       })
       .returning({ id: student.id });
     const studentId = s!.id;
+    if (enquiryChildId) await admitFromEnquiry(tx, req, enquiryChildId, studentId);
 
     await tx.insert(enrolment).values({
       schoolId: auth.schoolId,
