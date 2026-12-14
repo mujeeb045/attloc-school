@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { Db } from '@attloc/db';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
+import { MemoryFileStore } from '../src/files.js';
 import { MemoryOtpSender } from '../src/modules/auth/otp-sender.js';
 
 const secrets = {
   authSecret: 'x'.repeat(32),
   dataKey: 'k'.repeat(32),
+  fileStore: new MemoryFileStore(),
   otpSender: new MemoryOtpSender(),
 };
 

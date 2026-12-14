@@ -64,6 +64,55 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return data as T;
 }
 
+/** Send a file as the raw request body (document scans). */
+export async function apiUpload(path: string, file: File): Promise<void> {
+  const headers: Record<string, string> = {
+    'content-type': file.type,
+    'x-file-name': encodeURIComponent(file.name),
+  };
+  const school = currentSchool();
+  if (school) headers['x-school-id'] = school;
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'PUT',
+    headers,
+    credentials: 'include',
+    body: file,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(
+      res.status,
+      data.error ?? 'error',
+      res.status === 413
+        ? 'The file is too big. Use a photo or PDF under 5 MB.'
+        : res.status === 415
+          ? 'Upload a photo (JPEG or PNG) or a PDF.'
+          : (data.message ?? 'Upload failed. Please try again.'),
+    );
+  }
+}
+
+/** Fetch a file and open it in a new tab. */
+export async function apiOpenFile(path: string): Promise<void> {
+  const headers: Record<string, string> = {};
+  const school = currentSchool();
+  if (school) headers['x-school-id'] = school;
+  const tab = window.open('', '_blank');
+  const res = await fetch(`${BASE}${path}`, { headers, credentials: 'include' });
+  if (!res.ok) {
+    tab?.close();
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(
+      res.status,
+      data.error ?? 'error',
+      data.message ?? 'Could not open the file.',
+    );
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (tab) tab.location.href = url;
+  else window.location.href = url;
+}
+
 export const errorText = (err: unknown) =>
   err instanceof ApiError
     ? err.message

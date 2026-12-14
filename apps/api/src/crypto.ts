@@ -26,6 +26,20 @@ export class FieldCipher {
     );
   }
 
+  /** Bytes for file storage: 12-byte IV, 16-byte tag, then the ciphertext. */
+  encryptBytes(plain: Buffer): Buffer {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', this.key, iv);
+    const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), body]);
+  }
+
+  decryptBytes(stored: Buffer): Buffer {
+    const decipher = createDecipheriv('aes-256-gcm', this.key, stored.subarray(0, 12));
+    decipher.setAuthTag(stored.subarray(12, 28));
+    return Buffer.concat([decipher.update(stored.subarray(28)), decipher.final()]);
+  }
+
   decrypt(stored: string): string {
     const [version, iv, tag, body] = stored.split('.');
     if (version !== VERSION || !iv || !tag || body === undefined) {

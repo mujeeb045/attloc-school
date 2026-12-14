@@ -4,6 +4,7 @@ import { testDatabase } from '@attloc/db/testing';
 import type pg from 'pg';
 import { buildApp } from '../src/app.js';
 import type { Auth, MemberRole } from '../src/auth.js';
+import { MemoryFileStore } from '../src/files.js';
 import { MemoryOtpSender } from '../src/modules/auth/otp-sender.js';
 
 export const TEST_DB = 'attloc_api_test';
@@ -23,6 +24,7 @@ export interface Harness {
 
 export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise<Harness> {
   const otp = new MemoryOtpSender();
+  const files = new MemoryFileStore();
   let offset = 0;
   const urls = testDatabase(TEST_DB);
   const pools: pg.Pool[] = [createPool(urls.appUrl), createPool(urls.platformUrl)];
@@ -34,6 +36,7 @@ export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise
     authSecret: 'test-secret-'.padEnd(40, 'x'),
     dataKey: 'test-data-key-'.padEnd(40, 'y'),
     otpSender: otp,
+    fileStore: files,
     secureCookies: false,
     now: () => new Date(Date.now() + offset),
     ...(opts.realSignIn

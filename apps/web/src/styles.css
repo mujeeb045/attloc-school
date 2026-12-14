@@ -249,3 +249,9 @@ td {
   font-size: 15px;
   align-items: center;
 }
+.link-like {
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
+}

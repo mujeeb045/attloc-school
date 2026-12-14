@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { sql, type Db } from '@attloc/db';
 import type { Authenticate } from './auth.js';
 import { FieldCipher } from './crypto.js';
+import type { FileStore } from './files.js';
 import { registerErrorHandler } from './errors.js';
 import { sessionAuthenticate } from './modules/auth/authenticate.js';
 import type { OtpSender } from './modules/auth/otp-sender.js';
@@ -22,6 +23,8 @@ export interface AppDeps {
   /** Key for encrypted fields (Aadhaar, health notes), at least 32 characters. */
   dataKey: string;
   otpSender: OtpSender;
+  /** Where uploaded files are kept (encrypted). */
+  fileStore: FileStore;
   /** Mark cookies Secure (HTTPS only). On everywhere except local development and tests. */
   secureCookies?: boolean;
   /** Tests may replace sign-in with their own. */
@@ -36,6 +39,7 @@ declare module 'fastify' {
     db: Db;
     platformDb: Db;
     cipher: FieldCipher;
+    fileStore: FileStore;
   }
 }
 
@@ -67,6 +71,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.decorate('db', deps.db);
   app.decorate('platformDb', deps.platformDb);
   app.decorate('cipher', new FieldCipher(deps.dataKey));
+  app.decorate('fileStore', deps.fileStore);
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
   registerErrorHandler(app);

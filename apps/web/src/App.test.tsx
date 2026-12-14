@@ -307,6 +307,7 @@ describe('students', () => {
       'GET /v1/students/next-admission-no': () => ({ body: { admissionNo: '1001' } }),
       'POST /v1/students': () => ({ status: 201, body: profile }),
       'GET /v1/students/stu1': () => ({ body: profile }),
+      'GET /v1/students/stu1/documents': () => ({ body: [] }),
     });
     const user = userEvent.setup();
     renderApp('/students/new');

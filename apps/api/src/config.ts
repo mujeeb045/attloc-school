@@ -13,6 +13,8 @@ const envSchema = z
     /** Server secret for OTP hashes. Generate with: openssl rand -base64 48 */
     AUTH_SECRET: z.string().min(32, 'AUTH_SECRET must be at least 32 characters'),
     /** Separate key for encrypted fields (Aadhaar, health notes). Never reuse AUTH_SECRET. */
+    /** Folder for uploaded files in development (production uses S3, WBS 1.5.1). */
+    FILE_DIR: z.string().default('./.files'),
     DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),
   })
   .refine((env) => env.DATA_KEY !== env.AUTH_SECRET, {

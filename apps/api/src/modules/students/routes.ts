@@ -22,6 +22,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { loginFor } from '../../logins.js';
 import { idParam } from '../setup/common.js';
+import { registerDocuments } from './documents.js';
 import { registerStudentImport } from './import.js';
 import {
   createStudent,
@@ -423,6 +424,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
   }
 
   registerStudentImport(app, insertStudent);
+  registerDocuments(app);
 
   /** Search and list (FR-STU-04): name (partial or misspelt), admission number or parent mobile. */
   app.get('/students', { preHandler: requireRole(STAFF) }, async (req) => {
