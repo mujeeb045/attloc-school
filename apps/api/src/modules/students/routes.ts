@@ -287,7 +287,9 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     const auth = authOf(req);
     // Joining = admitted for a later year than the current one (H2). A school setting up
     // before its current year starts still gets ordinary, active students.
-    const joining = !year.isCurrent && year.startsOn > todayIst();
+    // A year not yet rolled over to is "joining" even if its first day has passed.
+    if (year.status === 'closed') throw badRequest('That academic year has closed.');
+    const joining = !year.isCurrent;
     const admittedOn = input.admittedOn ?? (joining ? year.startsOn : todayIst());
     const fromDate = admittedOn > year.startsOn ? admittedOn : year.startsOn;
     const {

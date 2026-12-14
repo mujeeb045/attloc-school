@@ -8,3 +8,4 @@ export * from './staff.js';
 export * from './students.js';
 export * from './files.js';
 export * from './enquiry.js';
+export * from './rollover.js';
