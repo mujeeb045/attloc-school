@@ -19,6 +19,23 @@ const verifyBody = z.object({
   code: z.string().regex(/^\d{6}$/, 'The code has 6 digits'),
   ...device.shape,
 });
+const registerBody = z
+  .object({
+    schoolName: z.string().trim().min(3).max(150),
+    board: z.enum(['cbse', 'icse', 'state', 'ib', 'cambridge', 'nios', 'other']),
+    boardName: z.string().trim().max(150).optional(),
+    city: z.string().trim().min(2).max(100),
+    state: z.string().trim().min(2).max(100),
+    adminName: z.string().trim().min(2).max(100),
+    mobile: mobileSchema,
+    email: z.email().optional(),
+    acceptTerms: z.literal(true, { error: 'Please accept the Terms to continue' }),
+    ...device.shape,
+  })
+  .refine((v) => !['state', 'other'].includes(v.board) || Boolean(v.boardName), {
+    message: 'Name the board',
+    path: ['boardName'],
+  });
 const credentialKind = z.enum(['pin', 'password']);
 const setBody = z.object({
   credentialToken: z.string().min(20).max(100),
@@ -80,6 +97,18 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
     app.post('/auth/forgot', async (req) => {
       const body = startBody.parse(req.body);
       return service.forgot(body.mobile, deviceOf(body), caller(req));
+    });
+
+    app.post('/auth/register', async (req) => {
+      const {
+        acceptTerms: _accepted,
+        deviceId,
+        platform,
+        deviceName,
+        appVersion,
+        ...form
+      } = registerBody.parse(req.body);
+      return service.register(form, { deviceId, platform, deviceName, appVersion }, caller(req));
     });
 
     app.post('/auth/otp/verify', async (req, reply) => {

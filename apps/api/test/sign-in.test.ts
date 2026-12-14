@@ -362,3 +362,76 @@ describe('school switcher', () => {
     );
   });
 });
+
+describe('school registration (FR-ACC-01)', () => {
+  const form = {
+    schoolName: 'Little Oaks School',
+    board: 'state',
+    boardName: 'Telangana State Board',
+    city: 'Hyderabad',
+    state: 'Telangana',
+    adminName: 'Sr. Mary Thomas',
+    email: 'office@littleoaks.example',
+    acceptTerms: true,
+  };
+
+  it('checks the mobile by OTP, then creates the school with the caller as Admin', async () => {
+    const mobile = '7000000001';
+    const noTerms = await post('/auth/register', { ...form, acceptTerms: false, mobile, ...web });
+    expect(noTerms.statusCode).toBe(400);
+
+    const start = await post('/auth/register', { ...form, mobile, ...web });
+    expect(start.json()).toMatchObject({ next: 'otp' });
+    const verified = await post('/auth/otp/verify', {
+      challengeId: start.json().challengeId,
+      code: h.otp.sent.get(mobile),
+      ...web,
+    });
+    expect(verified.json().next).toBe('set_credential');
+    const done = await post('/auth/credential', {
+      credentialToken: verified.json().credentialToken,
+      kind: 'pin',
+      secret: PIN,
+      ...web,
+    });
+    const headers = cookieOf(done);
+    const me = (await get('/me', headers)).json();
+    expect(me.user).toMatchObject({ mobile, displayName: 'Sr. Mary Thomas' });
+    expect(me.memberships).toEqual([
+      expect.objectContaining({ schoolName: 'Little Oaks School', roles: ['admin'] }),
+    ]);
+    const profile = (await get('/school', headers)).json();
+    expect(profile).toMatchObject({ board: 'state', city: 'Hyderabad', phone: mobile });
+    // Now an Admin, they can start setup.
+    const year = await h.app.inject({
+      method: 'POST',
+      url: '/v1/academic-years',
+      payload: { startYear: 2027 },
+      headers,
+    });
+    expect(year.statusCode).toBe(201);
+  });
+
+  it('lets an existing user register a second school without a new PIN', async () => {
+    const { mobiles } = await seedSchool(h.platform, [['teacher']]);
+    const mobile = mobiles[0]!;
+    await firstSignIn(mobile, web);
+    h.advance(31 * SEC);
+    const start = await post('/auth/register', {
+      ...form,
+      schoolName: 'Second Campus',
+      mobile,
+      ...web,
+    });
+    const res = await post('/auth/otp/verify', {
+      challengeId: start.json().challengeId,
+      code: h.otp.sent.get(mobile),
+      ...web,
+    });
+    expect(res.json()).toMatchObject({ signedIn: true });
+    const me = (await get('/me', cookieOf(res))).json();
+    expect(me.memberships.map((m: { schoolName: string }) => m.schoolName).sort()).toEqual(
+      ['Second Campus', expect.stringContaining('Test School')].sort(),
+    );
+  });
+});

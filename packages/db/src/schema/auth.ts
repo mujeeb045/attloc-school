@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   index,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
@@ -87,6 +88,8 @@ export const otpChallenge = pgTable(
     credentialTokenHash: text('credential_token_hash'),
     credentialTokenExpiresAt: timestamp('credential_token_expires_at', { withTimezone: true }),
     usedAt: timestamp('used_at', { withTimezone: true }),
+    /** For a school registration: the form, kept until the code is checked. */
+    payload: jsonb('payload'),
   },
   (t) => [
     index('otp_challenge_mobile_idx').on(t.mobile, t.createdAt),
