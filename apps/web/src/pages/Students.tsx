@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { EditStudent } from './EditStudent';
 import { StudentDocuments } from './StudentDocuments';
 import { api, errorText, type AcademicYear, type SchoolClass, type Section } from '../api';
 
@@ -598,6 +599,7 @@ export function StudentProfilePage({ isAdmin, isOffice }: { isAdmin: boolean; is
   const [s, setS] = useState<StudentProfile>();
   const [health, setHealth] = useState<string>();
   const [leaving, setLeaving] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [leave, setLeave] = useState({ status: 'left', leftOn: '', leftReason: '' });
   const [error, setError] = useState('');
 
@@ -647,36 +649,54 @@ export function StudentProfilePage({ isAdmin, isOffice }: { isAdmin: boolean; is
         )}
       </div>
 
-      <h2>Details</h2>
-      <table>
-        <tbody>
-          <tr>
-            <th>Date of birth</th>
-            <td>{s.dob ?? '—'}</td>
-          </tr>
-          <tr>
-            <th>Gender</th>
-            <td>{GENDER[s.gender ?? ''] ?? '—'}</td>
-          </tr>
-          <tr>
-            <th>Address</th>
-            <td>{s.address ?? '—'}</td>
-          </tr>
-          <tr>
-            <th>Admitted on</th>
-            <td>{s.admittedOn ?? '—'}</td>
-          </tr>
-          {s.sensitive &&
-            Object.entries(s.sensitive)
-              .filter(([, v]) => v)
-              .map(([k, v]) => (
-                <tr key={k}>
-                  <th>{LABELS[k] ?? k}</th>
-                  <td>{v}</td>
-                </tr>
-              ))}
-        </tbody>
-      </table>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2>Details</h2>
+        {isOffice && !editing && (
+          <button className="link" onClick={() => setEditing(true)}>
+            Edit details
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <EditStudent
+          s={s}
+          onCancel={() => setEditing(false)}
+          onSaved={(next) => {
+            setS(next);
+            setEditing(false);
+          }}
+        />
+      ) : (
+        <table>
+          <tbody>
+            <tr>
+              <th>Date of birth</th>
+              <td>{s.dob ?? '—'}</td>
+            </tr>
+            <tr>
+              <th>Gender</th>
+              <td>{GENDER[s.gender ?? ''] ?? '—'}</td>
+            </tr>
+            <tr>
+              <th>Address</th>
+              <td>{s.address ?? '—'}</td>
+            </tr>
+            <tr>
+              <th>Admitted on</th>
+              <td>{s.admittedOn ?? '—'}</td>
+            </tr>
+            {s.sensitive &&
+              Object.entries(s.sensitive)
+                .filter(([, v]) => v)
+                .map(([k, v]) => (
+                  <tr key={k}>
+                    <th>{LABELS[k] ?? k}</th>
+                    <td>{v}</td>
+                  </tr>
+                ))}
+          </tbody>
+        </table>
+      )}
 
       <h2>Parents</h2>
       <div className="table-wrap">

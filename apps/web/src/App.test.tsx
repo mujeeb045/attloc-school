@@ -338,4 +338,25 @@ describe('students', () => {
       ],
     });
   });
+
+  it('edits details from the profile without resending Aadhaar', async () => {
+    const calls = mockApi({
+      'GET /v1/me': () => ({ body: me }),
+      'GET /v1/students/stu1': () => ({ body: profile }),
+      'GET /v1/students/stu1/documents': () => ({ body: [] }),
+      'PATCH /v1/students/stu1': () => ({ body: { ...profile, address: '12 Lake Road' } }),
+    });
+    const user = userEvent.setup();
+    renderApp('/students/stu1');
+    await user.click(await screen.findByRole('button', { name: 'Edit details' }));
+    await user.type(screen.getByLabelText('Address'), '12 Lake Road');
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('12 Lake Road')).toBeDefined();
+    const body = calls.find((c) => c.key === 'PATCH /v1/students/stu1')!.body as {
+      address: string;
+      sensitive: Record<string, unknown>;
+    };
+    expect(body.address).toBe('12 Lake Road');
+    expect(body.sensitive).toEqual({ bloodGroup: null, previousSchool: null });
+  });
 });
