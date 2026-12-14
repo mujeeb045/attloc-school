@@ -1,0 +1,14 @@
+# Local PostgreSQL 16 for development. Production runs on AWS Lightsail Mumbai (WBS 1.5.1).
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: attloc
+    ports:
+      - '5432:5432'
+    volumes:
+      - attloc-pg:/var/lib/postgresql/data
+volumes:
+  attloc-pg:
