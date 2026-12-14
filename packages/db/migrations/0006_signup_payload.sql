@@ -1,0 +1,1 @@
+ALTER TABLE "otp_challenge" ADD COLUMN "payload" jsonb;

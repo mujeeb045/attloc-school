@@ -43,6 +43,13 @@
       "when": 1797255778883,
       "tag": "0005_sign_in_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797256093221,
+      "tag": "0006_signup_payload",
+      "breakpoints": true
     }
   ]
 }

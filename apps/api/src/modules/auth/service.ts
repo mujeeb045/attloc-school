@@ -56,6 +56,17 @@ export interface Caller {
 export type StartResult =
   { next: 'pin' | 'password' } | { next: 'otp'; challengeId: string; expiresInSeconds: number };
 
+export interface RegistrationForm {
+  schoolName: string;
+  board: 'cbse' | 'icse' | 'state' | 'ib' | 'cambridge' | 'nios' | 'other';
+  boardName?: string | undefined;
+  city: string;
+  state: string;
+  adminName: string;
+  mobile: string;
+  email?: string | undefined;
+}
+
 export interface SessionResult {
   token: string;
   expiresAt: Date;
@@ -110,6 +121,22 @@ export class AuthService {
   }
 
   /**
+   * Register a new school (FR-ACC-01). The mobile is checked by OTP before anything is
+   * created; the form waits on the challenge until then.
+   */
+  async register(form: RegistrationForm, device: Device, caller: Caller): Promise<StartResult> {
+    const user = await this.findUser(form.mobile);
+    if (user?.status === 'disabled') {
+      throw new AppError(
+        403,
+        'disabled',
+        'This number cannot sign in. Please contact Attloc support.',
+      );
+    }
+    return this.sendOtp(form.mobile, user?.id ?? null, 'signup', device.deviceId, caller, form);
+  }
+
+  /**
    * Check the code. A new phone with a PIN already set is signed in straight away; a first
    * sign-in or forgotten PIN gets a short-lived token to set the PIN with.
    */
@@ -136,16 +163,21 @@ export class AuthService {
       .set({ attempts: sql`${otpChallenge.attempts} + 1` })
       .where(eq(otpChallenge.id, ch.id));
     // A challenge for an unknown number has no user and can never succeed.
-    if (!ch.userId || !sameHash(ch.codeHash, otpHash(this.secret, ch.id, code))) {
+    const known = ch.userId !== null || ch.purpose === 'signup';
+    if (!known || !sameHash(ch.codeHash, otpHash(this.secret, ch.id, code))) {
       throw wrongCode();
     }
+    if (ch.purpose === 'signup') {
+      return this.completeRegistration(ch, device, caller);
+    }
+    const userId = ch.userId!;
 
     if (ch.purpose === 'new_device') {
       await this.db
         .update(otpChallenge)
         .set({ verifiedAt: now, usedAt: now })
         .where(eq(otpChallenge.id, ch.id));
-      const session = await this.createSession(ch.userId, device, caller);
+      const session = await this.createSession(userId, device, caller);
       return { session };
     }
     const credentialToken = newToken();
@@ -394,9 +426,10 @@ export class AuthService {
   private async sendOtp(
     mobile: string,
     userId: string | null,
-    purpose: 'first_sign_in' | 'new_device' | 'forgot_pin',
+    purpose: 'first_sign_in' | 'new_device' | 'forgot_pin' | 'signup',
     deviceId: string,
     caller: Caller,
+    payload?: RegistrationForm,
   ): Promise<StartResult> {
     const now = this.now();
     const hourAgo = new Date(now.getTime() - 60 * MIN_MS);
@@ -432,11 +465,84 @@ export class AuthService {
       ip: caller.ip,
       createdAt: now,
       expiresAt,
+      payload: payload ?? null,
     });
     // Unknown numbers get the same answer but no SMS: the reply does not reveal who is
     // registered, and we pay for no messages to strangers.
-    if (userId) await this.otp.send(mobile, code);
+    if (userId || purpose === 'signup') await this.otp.send(mobile, code);
     return { next: 'otp', challengeId: id, expiresInSeconds: OTP_MINUTES * 60 };
+  }
+
+  private async completeRegistration(
+    ch: typeof otpChallenge.$inferSelect,
+    device: Device,
+    caller: Caller,
+  ): Promise<{ session: SessionResult } | { credentialToken: string }> {
+    const form = ch.payload as RegistrationForm;
+    const now = this.now();
+    const credentialToken = newToken();
+    const { userId, hasCredential } = await this.db.transaction(async (tx) => {
+      let [user] = await tx.select().from(userAccount).where(eq(userAccount.mobile, ch.mobile));
+      if (!user) {
+        [user] = await tx
+          .insert(userAccount)
+          .values({ mobile: ch.mobile, displayName: form.adminName, email: form.email ?? null })
+          .returning();
+      }
+      const [created] = await tx
+        .insert(school)
+        .values({
+          name: form.schoolName,
+          slug: `${slugify(form.schoolName)}-${newId().slice(-6)}`,
+          board: form.board,
+          boardName: form.boardName ?? null,
+          city: form.city,
+          state: form.state,
+          email: form.email ?? null,
+          phone: ch.mobile,
+          createdBy: user!.id,
+          updatedBy: user!.id,
+        })
+        .returning({ id: school.id });
+      await tx.insert(schoolMembership).values({
+        schoolId: created!.id,
+        userId: user!.id,
+        roles: ['admin'],
+        canApproveAdmissions: true,
+        status: 'active',
+        createdBy: user!.id,
+        updatedBy: user!.id,
+      });
+      await tx.insert(auditLog).values({
+        schoolId: created!.id,
+        actorUserId: user!.id,
+        action: 'create',
+        entity: 'school',
+        entityId: created!.id,
+        changes: { registered: form.schoolName, termsAcceptedAt: now.toISOString() },
+        ip: caller.ip,
+        userAgent: caller.userAgent ?? null,
+      });
+      const hasCredential = Boolean(user!.credentialHash);
+      await tx
+        .update(otpChallenge)
+        .set({
+          userId: user!.id,
+          verifiedAt: now,
+          ...(hasCredential
+            ? { usedAt: now }
+            : {
+                credentialTokenHash: sha256(credentialToken),
+                credentialTokenExpiresAt: new Date(
+                  now.getTime() + CREDENTIAL_TOKEN_MINUTES * MIN_MS,
+                ),
+              }),
+        })
+        .where(eq(otpChallenge.id, ch.id));
+      return { userId: user!.id, hasCredential };
+    });
+    if (hasCredential) return { session: await this.createSession(userId, device, caller) };
+    return { credentialToken };
   }
 
   private async createSession(
@@ -506,6 +612,16 @@ export class AuthService {
       .where(inArray(deviceSession.id, ids));
     return ids.length;
   }
+}
+
+function slugify(name: string): string {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 40) || 'school'
+  );
 }
 
 function lockedError(until: Date, now: Date): AppError {
