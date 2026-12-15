@@ -101,7 +101,7 @@ function deleteAfter(now = new Date()): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function canDecide(tx: Tx, req: FastifyRequest): Promise<boolean> {
+export async function canDecide(tx: Tx, req: FastifyRequest): Promise<boolean> {
   const auth = authOf(req);
   if (!auth.roles.includes('admin')) return false;
   const [m] = await tx

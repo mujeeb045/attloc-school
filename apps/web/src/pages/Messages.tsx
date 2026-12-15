@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { api, errorText } from '../api';
+import { api, errorText, tabFromUrl } from '../api';
 import { useSession } from '../session';
 
 /* Messages (FR-NOT-01, 08): write a notice, see sent notices with who has read them,
@@ -55,7 +55,9 @@ type Tab = 'write' | 'sent' | 'inbox' | 'concerns' | 'settings';
 export function MessagesPage() {
   const { roles } = useSession();
   const isAdmin = roles.includes('admin');
-  const [tab, setTab] = useState<Tab>('write');
+  const [tab, setTab] = useState<Tab>(() =>
+    tabFromUrl(['write', 'sent', 'inbox', 'concerns', 'settings'], 'write'),
+  );
   const [key, setKey] = useState(0);
   return (
     <div className="card">

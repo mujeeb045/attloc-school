@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BASE, api, errorText } from '../api';
+import { BASE, api, errorText, tabFromUrl } from '../api';
 import { useSession } from '../session';
 import { downloadCsv } from './Fees';
 import { AttendanceTabs } from './Leave';
@@ -129,7 +129,7 @@ type Tab = 'day' | 'register' | 'setup';
 export function StaffAttendancePage() {
   const { roles } = useSession();
   const isAdmin = roles.includes('admin');
-  const [tab, setTab] = useState<Tab>('day');
+  const [tab, setTab] = useState<Tab>(() => tabFromUrl(['day', 'register', 'setup'], 'day'));
   const tabs: [Tab, string][] = [
     ['day', 'Today and earlier days'],
     ['register', 'Monthly register'],

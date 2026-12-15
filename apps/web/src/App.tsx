@@ -6,6 +6,7 @@ import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Atte
 import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
 import { PlanPage } from './pages/Plan';
+import { OfficeDashboard } from './pages/Dashboard';
 import { PlatformPlans } from './pages/PlatformPlans';
 import { PlatformSchool, PlatformSchools } from './pages/PlatformSchools';
 import { InvoiceView } from './pages/Invoice';
@@ -78,14 +79,11 @@ function Home() {
     <Shell>
       <div className="card">
         <h1>Welcome, {me?.user.displayName ?? 'there'}</h1>
-        <div>
-          You are signed in as {roles.join(' and ')}. Fees and attendance screens arrive in the next
-          updates.
-        </div>
-        {roles.includes('admin') && (
+        {roles.includes('admin') || roles.includes('accountant') ? (
+          <OfficeDashboard />
+        ) : (
           <div>
-            Start with <Link to="/setup/profile">school setup</Link>, then add your{' '}
-            <Link to="/settings/holidays">holidays</Link>.
+            Mark today&apos;s attendance on the <Link to="/attendance">Attendance</Link> page.
           </div>
         )}
       </div>

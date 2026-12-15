@@ -95,7 +95,7 @@ function parseDisplayToken(token: string | undefined) {
 type Status = 'present' | 'late' | 'absent' | 'leave' | 'half_day_leave' | 'off' | 'not_in';
 
 /** Each active staff member's state on a date: their record, else leave, else absent. */
-async function dayList(tx: Tx, date: string) {
+export async function dayList(tx: Tx, date: string) {
   const people = await tx
     .select({ id: staffMember.id, name: staffMember.name, jobTitle: staffMember.jobTitle })
     .from(staffMember)

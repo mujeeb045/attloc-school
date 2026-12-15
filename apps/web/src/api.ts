@@ -183,3 +183,9 @@ export interface Holiday {
   toDate: string;
   audience: 'everyone' | 'students' | 'staff';
 }
+
+/** The ?tab= of the address, if it is one of the page's tabs (links from the dashboard). */
+export function tabFromUrl<T extends string>(tabs: readonly T[], fallback: T): T {
+  const t = new URLSearchParams(window.location.search).get('tab');
+  return tabs.includes(t as T) ? (t as T) : fallback;
+}

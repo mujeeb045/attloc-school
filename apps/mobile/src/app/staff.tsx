@@ -1,5 +1,6 @@
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
+import { OfficeSummary } from '../lib/office';
 import { useLoad } from '../lib/parent';
 import { useSession } from '../lib/session';
 import { Button, Card, colors, ErrorText, H2, Loading, Muted, s, Screen } from '../lib/ui';
@@ -24,6 +25,9 @@ export default function StaffHome() {
     <Screen>
       <H2>Hello, {me?.user.displayName ?? 'there'}</H2>
       <Button title="Check in / out" onPress={() => router.push('/checkin')} />
+      {(roles.includes('admin') || roles.includes('accountant')) && (
+        <OfficeSummary isAdmin={roles.includes('admin')} />
+      )}
       <Muted>Today&apos;s attendance</Muted>
       <ErrorText>{error}</ErrorText>
       {!data && !error && <Loading />}
@@ -66,7 +70,10 @@ export default function StaffHome() {
       {roles.includes('parent') && (
         <Button kind="secondary" title="My children" onPress={() => router.push('/children')} />
       )}
-      <Muted>Staff leave, posting notices and reports are on the Attloc website for now.</Muted>
+      <Muted>
+        Applying for your own leave, posting notices, fees and reports are on the Attloc website for
+        now.
+      </Muted>
       <Button
         kind="link"
         title="Sign out"
