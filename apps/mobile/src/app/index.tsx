@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import { Text } from 'react-native';
 import { useSession } from '../lib/session';
-import { Button, Card, H1, Loading, Muted, Screen } from '../lib/ui';
+import { Button, Card, H1, Loading, Screen } from '../lib/ui';
 
 /** Start: sign in, choose a school, then the screens for the role. */
 export default function Start() {
@@ -32,11 +32,5 @@ export default function Start() {
   if (roles.includes('parent') && roles.every((r) => r === 'parent')) {
     return <Redirect href="/children" />;
   }
-  return (
-    <Screen>
-      <H1>Staff screens are coming</H1>
-      <Muted>Teacher screens arrive in the next update. Use the Attloc website meanwhile.</Muted>
-      <Button kind="link" title="Sign out" onPress={() => void signOut()} />
-    </Screen>
-  );
+  return <Redirect href="/staff" />;
 }

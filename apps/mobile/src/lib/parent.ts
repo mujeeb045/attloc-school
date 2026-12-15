@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 import { api, errorText } from './api';
 import { useSession } from './session';
 
@@ -39,9 +40,12 @@ export function useLoad<T>(path: string | null) {
       setError(errorText(err));
     }
   }, [path, loading, schoolId]);
-  useEffect(() => {
-    void reload();
-  }, [reload]);
+  // Load again whenever the screen comes back into view (e.g. after marking).
+  useFocusEffect(
+    useCallback(() => {
+      void reload();
+    }, [reload]),
+  );
   return { data, error, reload };
 }
 

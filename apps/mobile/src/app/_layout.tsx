@@ -16,6 +16,9 @@ export default function RootLayout() {
         <Stack.Screen name="notices" options={{ title: 'Notices' }} />
         <Stack.Screen name="concerns/index" options={{ title: 'Concerns' }} />
         <Stack.Screen name="concerns/[id]" options={{ title: 'Concern' }} />
+        <Stack.Screen name="staff" options={{ title: 'Attloc' }} />
+        <Stack.Screen name="attendance/[id]" options={{ title: 'Mark attendance' }} />
+        <Stack.Screen name="leave-requests" options={{ title: 'Leave requests' }} />
       </Stack>
     </SessionProvider>
   );
