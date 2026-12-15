@@ -2,12 +2,27 @@ import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { sql, type Db } from '@attloc/db';
 import type { Authenticate } from './auth.js';
+import { FieldCipher } from './crypto.js';
+import type { FileStore } from './files.js';
 import { registerErrorHandler } from './errors.js';
 import { sessionAuthenticate } from './modules/auth/authenticate.js';
 import type { OtpSender } from './modules/auth/otp-sender.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
 import { setupModule } from './modules/setup/index.js';
+import { staffRoutes } from './modules/staff/routes.js';
+import { studentRoutes } from './modules/students/routes.js';
+import { enquiryRoutes } from './modules/enquiries/routes.js';
+import { feeRoutes } from './modules/fees/routes.js';
+import { attendanceRoutes } from './modules/attendance/routes.js';
+import { messageRoutes } from './modules/messages/routes.js';
+import { billingRoutes } from './modules/billing/routes.js';
+import { parentRoutes } from './modules/parent/routes.js';
+import { dashboardRoutes } from './modules/dashboard/routes.js';
+import { platformRoutes } from './modules/platform/routes.js';
+import { platformSchoolRoutes } from './modules/platform/schools.js';
+import type { Seller } from './modules/billing/invoices.js';
+import { rolloverRoutes } from './modules/rollover/routes.js';
 
 export interface AppDeps {
   /** Row-level-security bound database (attloc_app). */
@@ -16,13 +31,19 @@ export interface AppDeps {
   platformDb: Db;
   /** Server secret for OTP hashes, at least 32 characters. */
   authSecret: string;
+  /** Key for encrypted fields (Aadhaar, health notes), at least 32 characters. */
+  dataKey: string;
   otpSender: OtpSender;
+  /** Where uploaded files are kept (encrypted). */
+  fileStore: FileStore;
   /** Mark cookies Secure (HTTPS only). On everywhere except local development and tests. */
   secureCookies?: boolean;
   /** Tests may replace sign-in with their own. */
   authenticate?: Authenticate;
   /** Clock for tests. */
   now?: () => Date;
+  /** Our business details for invoices to schools. */
+  seller?: Seller;
   logLevel?: string;
 }
 
@@ -30,6 +51,9 @@ declare module 'fastify' {
   interface FastifyInstance {
     db: Db;
     platformDb: Db;
+    cipher: FieldCipher;
+    fileStore: FileStore;
+    seller: Seller;
   }
 }
 
@@ -60,6 +84,12 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(cookie);
   app.decorate('db', deps.db);
   app.decorate('platformDb', deps.platformDb);
+  app.decorate('cipher', new FieldCipher(deps.dataKey));
+  app.decorate('fileStore', deps.fileStore);
+  app.decorate(
+    'seller',
+    deps.seller ?? { name: 'Attloc', address: 'Hyderabad', state: 'Telangana', gstin: null },
+  );
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
   registerErrorHandler(app);
@@ -88,6 +118,18 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     prefix: '/v1',
   });
   app.register(setupModule, { prefix: '/v1' });
+  app.register(staffRoutes, { prefix: '/v1' });
+  app.register(studentRoutes, { prefix: '/v1' });
+  app.register(enquiryRoutes, { prefix: '/v1' });
+  app.register(feeRoutes, { prefix: '/v1' });
+  app.register(attendanceRoutes, { prefix: '/v1' });
+  app.register(messageRoutes, { prefix: '/v1' });
+  app.register(billingRoutes, { prefix: '/v1' });
+  app.register(parentRoutes, { prefix: '/v1' });
+  app.register(dashboardRoutes, { prefix: '/v1' });
+  app.register(platformRoutes(authService), { prefix: '/v1' });
+  app.register(platformSchoolRoutes, { prefix: '/v1' });
+  app.register(rolloverRoutes, { prefix: '/v1' });
 
   return app;
 }

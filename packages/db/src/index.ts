@@ -2,5 +2,51 @@ export * as schema from './schema/index.js';
 export * from './schema/index.js';
 export * from './client.js';
 export { runMigrations, migrationsFolder } from './migrate.js';
-export { sql, eq, and, or, desc, asc, inArray, isNull, gt, lt } from 'drizzle-orm';
+export {
+  sql,
+  eq,
+  and,
+  or,
+  desc,
+  asc,
+  inArray,
+  isNull,
+  isNotNull,
+  gt,
+  gte,
+  lt,
+  lte,
+  ne,
+} from 'drizzle-orm';
 export { ensureLoginUser, type RuntimeRole } from './login-users.js';
+export { performRollover, runDueRollovers, undoRollover, UndoBlockedError } from './rollover.js';
+export { purgeOldEnquiries } from './enquiry-purge.js';
+export {
+  applyLateFees,
+  cancelUnpaidDues,
+  createDuesForStudent,
+  dueStatusFor,
+  openDues,
+  outstandingSql,
+  postLedger,
+  type DuesFor,
+  type LedgerInput,
+} from './fees.js';
+export { sendQueuedPush, LogPushSender, type PushSender } from './push.js';
+export {
+  queueAbsenceAlerts,
+  queueFeeReminders,
+  queuePaymentConfirmation,
+  isReminderDay,
+  settingsOf as messageSettingsOf,
+} from './alerts.js';
+export {
+  currentPlan,
+  isPro,
+  countedStudents,
+  startTrial,
+  TRIAL_DAYS,
+  TRIAL_PLAN,
+  type CurrentPlan,
+} from './plans.js';
+export { escalateConcerns, closeResolvedConcerns } from './concern-jobs.js';

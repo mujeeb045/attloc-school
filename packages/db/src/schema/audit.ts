@@ -30,6 +30,8 @@ export const auditAction = pgEnum('audit_action', [
   'support_access',
   'price_change',
   'delete_request',
+  // Personal data removed by a retention job (e.g. old enquiries, FR-STU-10).
+  'purge',
 ]);
 
 /**

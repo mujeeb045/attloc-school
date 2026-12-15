@@ -42,6 +42,11 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
   subject_school_name_key: 'A subject with that name already exists.',
   section_subject_key: 'That subject is already on this section.',
   holiday_dates: 'The holiday must end on or after its first day.',
+  student_school_admission_no_key: 'Another student already has that admission number.',
+  enrolment_one_open_per_year: 'This student is already in a class for that year.',
+  student_guardian_key: 'That parent is already linked to this student.',
+  student_guardian_one_primary: 'Only one parent can be the main contact.',
+  guardian_school_mobile_key: 'A parent with that mobile number already exists.',
 };
 
 export function registerErrorHandler(app: FastifyInstance): void {

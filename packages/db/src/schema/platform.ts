@@ -4,6 +4,7 @@ import {
   pgEnum,
   pgPolicy,
   pgTable,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -48,6 +49,8 @@ export const school = pgTable(
     email: text('email'),
     logoFileId: uuid('logo_file_id'),
     classLabel: classLabel('class_label').notNull().default('class'),
+    /** Staff leave balances run from the 1st of this month (default April). */
+    leaveYearStartMonth: smallint('leave_year_start_month').notNull().default(4),
     status: schoolStatus('status').notNull().default('active'),
     suspendedReason: text('suspended_reason'),
     ...auditColumns(),

@@ -1,5 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, auditLog, eq, schoolMembership, userAccount } from '@attloc/db';
+import {
+  deviceSession,
+  and,
+  auditLog,
+  eq,
+  school,
+  schoolMembership,
+  schoolSubscription,
+  userAccount,
+} from '@attloc/db';
 import { seedSchool, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
@@ -198,6 +207,32 @@ describe('returning users', () => {
       .from(auditLog)
       .where(and(eq(auditLog.actorUserId, userId), eq(auditLog.action, 'lockout')));
     expect(logged).toHaveLength(1);
+  });
+
+  it('saves the phone push token on its own session only', async () => {
+    const b = await post('/auth/sign-in', { mobile, secret: PIN, ...phone });
+    const token = b.json().token;
+    const put = (body: object, headers: Record<string, string>) =>
+      h.app.inject({ method: 'PUT', url: '/v1/auth/push-token', payload: body, headers });
+    expect((await put({ token: 'fcm-token-abc123' }, bearer(token))).json()).toEqual({
+      saved: true,
+    });
+    expect((await put({ token: 'x' }, bearer(token))).statusCode).toBe(400);
+    expect((await put({ token: 'fcm-token-abc123' }, {})).statusCode).toBe(401);
+    const rows = await h.platform
+      .select({ token: deviceSession.pushToken })
+      .from(deviceSession)
+      .where(eq(deviceSession.pushToken, 'fcm-token-abc123'));
+    expect(rows).toHaveLength(1);
+    // Signed in again on the same phone: the token moves to the new session.
+    const again = await post('/auth/sign-in', { mobile, secret: PIN, ...phone });
+    await put({ token: 'fcm-token-abc123' }, bearer(again.json().token));
+    const after = await h.platform
+      .select({ id: deviceSession.id })
+      .from(deviceSession)
+      .where(eq(deviceSession.pushToken, 'fcm-token-abc123'));
+    expect(after).toHaveLength(1);
+    await put({ token: null }, bearer(again.json().token));
   });
 
   it('signs other devices out on request, keeping this one', async () => {
@@ -410,6 +445,32 @@ describe('school registration (FR-ACC-01)', () => {
       headers,
     });
     expect(year.statusCode).toBe(201);
+
+    // A new school tries Pro for 14 days (FR-BIL-04).
+    const plan = (await get('/billing/plan', headers)).json();
+    expect(plan.current).toMatchObject({ code: 'pro_300', status: 'trial', isPro: true });
+    expect(plan.plans.map((p: { code: string }) => p.code)).toContain('free');
+
+    // One trial per mobile: a second school from the same number starts on Free.
+    h.advance(31 * SEC);
+    const again = await post('/auth/register', {
+      ...form,
+      schoolName: 'Oaks Annexe',
+      mobile,
+      ...web,
+    });
+    const second = await post('/auth/otp/verify', {
+      challengeId: again.json().challengeId,
+      code: h.otp.sent.get(mobile),
+      ...web,
+    });
+    const trials = await h.platform
+      .select({ name: school.name })
+      .from(schoolSubscription)
+      .innerJoin(school, eq(school.id, schoolSubscription.schoolId))
+      .where(eq(school.phone, mobile));
+    expect(second.json()).toMatchObject({ signedIn: true });
+    expect(trials).toEqual([{ name: 'Little Oaks School' }]);
   });
 
   it('lets an existing user register a second school without a new PIN', async () => {

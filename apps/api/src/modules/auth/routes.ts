@@ -50,7 +50,7 @@ const changeBody = z.object({
   secret: z.string().max(64),
 });
 
-function caller(req: FastifyRequest): Caller {
+export function caller(req: FastifyRequest): Caller {
   return { ip: req.ip, userAgent: req.headers['user-agent'] };
 }
 
@@ -155,6 +155,14 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
       return { signedOut: await service.signOutOthers(s.userId, s.sessionId) };
     });
 
+    /** The Android app sends its push token after sign-in and whenever it changes. */
+    app.put('/auth/push-token', async (req) => {
+      const s = requireSession(req);
+      const body = z.object({ token: z.string().min(10).max(4096).nullable() }).parse(req.body);
+      await service.setPushToken(s.sessionId, body.token);
+      return { saved: true };
+    });
+
     app.post('/auth/change-credential', async (req) => {
       const s = requireSession(req);
       const body = changeBody.parse(req.body);
@@ -172,11 +180,12 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
     /** Who am I, and which schools and roles can I switch between? */
     app.get('/me', async (req) => {
       const s = requireSession(req);
-      const [user, memberships] = await Promise.all([
+      const [user, memberships, platformRole] = await Promise.all([
         service.profile(s.userId),
         service.memberships(s.userId),
+        service.platformRole(s.userId),
       ]);
-      return { user, memberships, currentSchoolId: req.auth?.schoolId ?? null };
+      return { user, memberships, platformRole, currentSchoolId: req.auth?.schoolId ?? null };
     });
   };
 }

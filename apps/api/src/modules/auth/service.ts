@@ -6,15 +6,21 @@ import {
   gt,
   inArray,
   isNull,
+  ne,
   otpChallenge,
+  platformAdmin,
   school,
   schoolMembership,
   sql,
+  schoolSubscription,
+  staffMember,
+  startTrial,
   userAccount,
   type Db,
 } from '@attloc/db';
 import { newId } from '@attloc/shared';
 import { AppError } from '../../errors.js';
+import { todayIst } from '../fees/util.js';
 import type { OtpSender } from './otp-sender.js';
 import {
   checkCredential,
@@ -170,6 +176,8 @@ export class AuthService {
     if (ch.purpose === 'signup') {
       return this.completeRegistration(ch, device, caller);
     }
+    // Change confirmations are checked by confirmChange, never here.
+    if (ch.purpose === 'confirm_change') throw wrongCode();
     const userId = ch.userId!;
 
     if (ch.purpose === 'new_device') {
@@ -190,6 +198,45 @@ export class AuthService {
       })
       .where(eq(otpChallenge.id, ch.id));
     return { credentialToken };
+  }
+
+  /** Send a signed-in person a code to confirm a sensitive change (Super Admin prices). */
+  async startConfirm(userId: string, sessionId: string, caller: Caller): Promise<StartResult> {
+    const [user] = await this.db.select().from(userAccount).where(eq(userAccount.id, userId));
+    if (!user) throw new AppError(401, 'not_signed_in', 'Please sign in.');
+    return this.sendOtp(user.mobile, user.id, 'confirm_change', `confirm:${sessionId}`, caller);
+  }
+
+  /** Check and use up a confirmation code from startConfirm. Returns when it was confirmed. */
+  async confirmChange(
+    userId: string,
+    sessionId: string,
+    challengeId: string,
+    code: string,
+  ): Promise<Date> {
+    const now = this.now();
+    const [ch] = await this.db.select().from(otpChallenge).where(eq(otpChallenge.id, challengeId));
+    if (
+      !ch ||
+      ch.purpose !== 'confirm_change' ||
+      ch.userId !== userId ||
+      ch.deviceId !== `confirm:${sessionId}` ||
+      ch.usedAt ||
+      ch.expiresAt <= now ||
+      ch.attempts >= OTP_MAX_TRIES
+    ) {
+      throw wrongCode();
+    }
+    await this.db
+      .update(otpChallenge)
+      .set({ attempts: sql`${otpChallenge.attempts} + 1` })
+      .where(eq(otpChallenge.id, ch.id));
+    if (!sameHash(ch.codeHash, otpHash(this.secret, ch.id, code))) throw wrongCode();
+    await this.db
+      .update(otpChallenge)
+      .set({ verifiedAt: now, usedAt: now })
+      .where(eq(otpChallenge.id, ch.id));
+    return now;
   }
 
   /** Set the PIN or password after a verified OTP, then sign in. */
@@ -365,6 +412,22 @@ export class AuthService {
       .where(and(eq(deviceSession.id, sessionId), isNull(deviceSession.revokedAt)));
   }
 
+  /** The phone's push token (Firebase), saved on its session. One session per token. */
+  async setPushToken(sessionId: string, token: string | null): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      if (token) {
+        await tx
+          .update(deviceSession)
+          .set({ pushToken: null })
+          .where(and(eq(deviceSession.pushToken, token), ne(deviceSession.id, sessionId)));
+      }
+      await tx
+        .update(deviceSession)
+        .set({ pushToken: token })
+        .where(eq(deviceSession.id, sessionId));
+    });
+  }
+
   /** "Sign out other devices" (parent and staff settings). */
   async signOutOthers(userId: string, keepSessionId: string): Promise<number> {
     return this.revokeAll(this.db, userId, 'signed_out_elsewhere', keepSessionId);
@@ -404,6 +467,15 @@ export class AuthService {
     return u;
   }
 
+  /** 'owner' or 'support' for Attloc's own Super Admins, otherwise null (FR-ACC-07). */
+  async platformRole(userId: string): Promise<'owner' | 'support' | null> {
+    const [a] = await this.db
+      .select({ role: platformAdmin.role })
+      .from(platformAdmin)
+      .where(eq(platformAdmin.userId, userId));
+    return a?.role ?? null;
+  }
+
   // ---------------------------------------------------------------------------------------
 
   private async findUser(mobile: string) {
@@ -426,7 +498,7 @@ export class AuthService {
   private async sendOtp(
     mobile: string,
     userId: string | null,
-    purpose: 'first_sign_in' | 'new_device' | 'forgot_pin' | 'signup',
+    purpose: 'first_sign_in' | 'new_device' | 'forgot_pin' | 'signup' | 'confirm_change',
     deviceId: string,
     caller: Caller,
     payload?: RegistrationForm,
@@ -504,15 +576,35 @@ export class AuthService {
           updatedBy: user!.id,
         })
         .returning({ id: school.id });
-      await tx.insert(schoolMembership).values({
+      const [membership] = await tx
+        .insert(schoolMembership)
+        .values({
+          schoolId: created!.id,
+          userId: user!.id,
+          roles: ['admin'],
+          canApproveAdmissions: true,
+          status: 'active',
+          createdBy: user!.id,
+          updatedBy: user!.id,
+        })
+        .returning({ id: schoolMembership.id });
+      await tx.insert(staffMember).values({
         schoolId: created!.id,
         userId: user!.id,
-        roles: ['admin'],
-        canApproveAdmissions: true,
-        status: 'active',
+        membershipId: membership!.id,
+        name: form.adminName,
+        mobile: ch.mobile,
         createdBy: user!.id,
         updatedBy: user!.id,
       });
+      // 14 days of Pro to try (FR-BIL-04): one trial per mobile, across all its schools.
+      const [hadTrial] = await tx
+        .select({ id: schoolSubscription.id })
+        .from(schoolSubscription)
+        .innerJoin(school, eq(school.id, schoolSubscription.schoolId))
+        .where(and(eq(school.createdBy, user!.id), eq(schoolSubscription.source, 'trial')))
+        .limit(1);
+      if (!hadTrial) await startTrial(tx, created!.id, todayIst(now), user!.id);
       await tx.insert(auditLog).values({
         schoolId: created!.id,
         actorUserId: user!.id,
