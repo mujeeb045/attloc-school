@@ -3,6 +3,7 @@ import { useSession } from './session';
 import { ClassesTeachers } from './pages/ClassesTeachers';
 import { DocumentTypes } from './pages/DocumentTypes';
 import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Attendance';
+import { LeaveRequestsPage } from './pages/Leave';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
 import { FeeStructure } from './pages/FeeStructure';
 import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
@@ -130,6 +131,14 @@ export function App() {
         element={
           <Shell>
             <AttendanceHome />
+          </Shell>
+        }
+      />
+      <Route
+        path="/attendance/leave"
+        element={
+          <Shell>
+            <LeaveRequestsPage />
           </Shell>
         }
       />

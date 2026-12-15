@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, errorText } from '../api';
+import { AttendanceTabs } from './Leave';
 
 /* Student attendance on the web (FR-ATT-01 to 03): sections, marking, monthly register. */
 
@@ -65,7 +66,8 @@ export function AttendanceHome() {
   return (
     <div className="card">
       <h1>Attendance</h1>
-      <div className="field" style={{ maxWidth: 220 }}>
+      <AttendanceTabs />
+      <div className="field" style={{ maxWidth: 220, marginTop: 12 }}>
         <label htmlFor="att-date">Date</label>
         <input
           id="att-date"

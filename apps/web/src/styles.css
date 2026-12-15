@@ -263,6 +263,16 @@ td {
   border-bottom: 1px solid #d8dee4;
   margin-top: 8px;
 }
+.tabs a {
+  padding: 8px 14px;
+  border-bottom: 3px solid transparent;
+  color: inherit;
+  text-decoration: none;
+}
+.tabs a.active {
+  border-bottom-color: #0b6e99;
+  font-weight: 600;
+}
 .tabs button {
   border: none;
   background: none;
@@ -328,6 +338,9 @@ tr.muted td {
 .segmented button.on {
   color: #fff;
   border-color: transparent;
+}
+.segmented button.on.choice {
+  background: #0b6e99;
 }
 .segmented button.on.present {
   background: #1f7a3f;

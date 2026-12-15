@@ -27,6 +27,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { todayIst } from '../fees/util.js';
+import { approvedLeaveOn, registerStudentLeave } from './leave.js';
 
 /*
  * Student attendance (WBS 1.4.5, FR-ATT-01 to 03). The class teacher marks their section
@@ -156,6 +157,15 @@ async function sectionDay(tx: Tx, auth: Auth, sectionId: string, date: string) {
     ? await tx.select().from(attendanceMark).where(eq(attendanceMark.attendanceDayId, day.id))
     : [];
   const kids = await studentsOn(tx, sectionId, date);
+  // Before the day is submitted, approved leave shows as Leave already.
+  const leaves =
+    day?.status === 'submitted'
+      ? []
+      : await approvedLeaveOn(
+          tx,
+          kids.map((k) => k.id),
+          date,
+        );
   const offReason = await notSchoolDay(tx, s.classId, date);
   const perm = permission(auth, s, date);
   return {
@@ -168,18 +178,25 @@ async function sectionDay(tx: Tx, auth: Auth, sectionId: string, date: string) {
     needsReason: !!day && day.status === 'submitted' && perm.markedAs === 'office',
     students: kids.map((k) => {
       const m = marks.find((x) => x.studentId === k.id);
+      const l = m ? undefined : leaves.find((x) => x.studentId === k.id);
+      const fromLeave: Status | null = l
+        ? l.dayPart === 'full'
+          ? 'leave'
+          : 'half_day_leave'
+        : null;
       return {
         ...k,
-        status: (m?.status ?? 'present') as Status,
-        dayPart: m?.dayPart ?? 'full',
+        status: (m?.status ?? fromLeave ?? 'present') as Status,
+        dayPart: m?.dayPart ?? l?.dayPart ?? 'full',
         note: m?.note ?? null,
-        fromLeaveRequest: !!m?.leaveRequestId,
+        fromLeaveRequest: !!m?.leaveRequestId || !!l,
       };
     }),
   };
 }
 
 export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
+  registerStudentLeave(app);
   const staff = { preHandler: requireRole(STAFF) };
   const office = { preHandler: requireRole(['admin', 'accountant']) };
 
@@ -344,9 +361,15 @@ export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
           }
         }
       }
+      const leaves = await approvedLeaveOn(tx, [...wanted.keys()], input.date);
       for (const w of wanted.values()) {
         if (old.some((o) => o.studentId === w.studentId)) continue;
+        const leave =
+          w.status === 'leave' || w.status === 'half_day_leave'
+            ? leaves.find((l) => l.studentId === w.studentId)
+            : undefined;
         await tx.insert(attendanceMark).values({
+          leaveRequestId: leave?.id ?? null,
           schoolId: auth.schoolId,
           attendanceDayId: dayId,
           studentId: w.studentId,
