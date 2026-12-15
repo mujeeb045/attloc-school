@@ -4,6 +4,7 @@ import { ClassesTeachers } from './pages/ClassesTeachers';
 import { DocumentTypes } from './pages/DocumentTypes';
 import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Attendance';
 import { LeaveRequestsPage } from './pages/Leave';
+import { MessagesPage } from './pages/Messages';
 import { StaffLeavePage } from './pages/StaffLeave';
 import { CheckinScreen, StaffAttendancePage } from './pages/StaffAttendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
@@ -32,6 +33,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           <NavLink to="/home">Home</NavLink>
           <NavLink to="/students">Students</NavLink>
           <NavLink to="/attendance">Attendance</NavLink>
+          <NavLink to="/messages">Messages</NavLink>
           {(isAdmin || roles.includes('accountant')) && <NavLink to="/fees">Fees</NavLink>}
           {(isAdmin || roles.includes('accountant')) && (
             <NavLink to="/enquiries">Enquiries</NavLink>
@@ -135,6 +137,14 @@ export function App() {
         element={
           <Shell>
             <AttendanceHome />
+          </Shell>
+        }
+      />
+      <Route
+        path="/messages"
+        element={
+          <Shell>
+            <MessagesPage />
           </Shell>
         }
       />

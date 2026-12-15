@@ -2,7 +2,21 @@ export * as schema from './schema/index.js';
 export * from './schema/index.js';
 export * from './client.js';
 export { runMigrations, migrationsFolder } from './migrate.js';
-export { sql, eq, and, or, desc, asc, inArray, isNull, gt, gte, lt, lte } from 'drizzle-orm';
+export {
+  sql,
+  eq,
+  and,
+  or,
+  desc,
+  asc,
+  inArray,
+  isNull,
+  isNotNull,
+  gt,
+  gte,
+  lt,
+  lte,
+} from 'drizzle-orm';
 export { ensureLoginUser, type RuntimeRole } from './login-users.js';
 export { performRollover, runDueRollovers, undoRollover, UndoBlockedError } from './rollover.js';
 export { purgeOldEnquiries } from './enquiry-purge.js';
@@ -17,3 +31,4 @@ export {
   type DuesFor,
   type LedgerInput,
 } from './fees.js';
+export { sendQueuedPush, LogPushSender, type PushSender } from './push.js';

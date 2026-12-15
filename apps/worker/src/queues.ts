@@ -1,5 +1,12 @@
 import type { PgBoss } from 'pg-boss';
-import { applyLateFees, purgeOldEnquiries, runDueRollovers, type Db } from '@attloc/db';
+import {
+  applyLateFees,
+  LogPushSender,
+  purgeOldEnquiries,
+  runDueRollovers,
+  sendQueuedPush,
+  type Db,
+} from '@attloc/db';
 
 /**
  * Every background job type lives here so the API (which sends) and the worker (which runs)
@@ -10,6 +17,7 @@ export const QUEUES = {
   yearRollover: 'school.year-rollover',
   enquiryPurge: 'retention.enquiry-purge',
   lateFees: 'fees.late-fees',
+  push: 'messages.push',
 } as const;
 
 export async function registerQueues(
@@ -49,4 +57,14 @@ export async function registerQueues(
     if (charged > 0) log(`late fees charged on ${charged} dues`);
   });
   await boss.schedule(QUEUES.lateFees, '45 0 * * *', null, { tz: 'Asia/Kolkata' });
+
+  // Push notices and alerts every minute (FR-NOT-10). Firebase replaces the log sender at
+  // WBS 1.5.1, once the Firebase project and its key exist.
+  const sender = new LogPushSender(log);
+  await boss.createQueue(QUEUES.push);
+  await boss.work(QUEUES.push, async () => {
+    // Up to 500 at a time; keep going while full batches come back.
+    while ((await sendQueuedPush(db, sender)) === 500);
+  });
+  await boss.schedule(QUEUES.push, '* * * * *', null, { tz: 'Asia/Kolkata' });
 }

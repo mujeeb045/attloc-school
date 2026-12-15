@@ -397,3 +397,16 @@ table.register .code-L {
   width: min(70vh, 80vw);
   height: auto;
 }
+
+/* Inbox */
+.inbox {
+  list-style: none;
+  padding: 0;
+}
+.inbox li {
+  padding: 10px 0;
+  border-bottom: 1px solid #e5e9ee;
+}
+.inbox li.unread button {
+  font-weight: 700;
+}

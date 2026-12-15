@@ -13,3 +13,4 @@ export * from './fees.js';
 export * from './attendance.js';
 export * from './leave.js';
 export * from './checkin.js';
+export * from './messaging.js';
