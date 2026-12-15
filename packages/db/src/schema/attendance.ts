@@ -110,6 +110,7 @@ export const attendanceChange = pgTable(
     schoolId: schoolRef(),
     kind: text('kind').notNull().default('student'),
     attendanceDayId: uuid('attendance_day_id'),
+    staffAttendanceId: uuid('staff_attendance_id'),
     personId: uuid('person_id').notNull(),
     oldStatus: text('old_status').notNull(),
     newStatus: text('new_status').notNull(),

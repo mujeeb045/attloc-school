@@ -5,6 +5,7 @@ import { DocumentTypes } from './pages/DocumentTypes';
 import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Attendance';
 import { LeaveRequestsPage } from './pages/Leave';
 import { StaffLeavePage } from './pages/StaffLeave';
+import { CheckinScreen, StaffAttendancePage } from './pages/StaffAttendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
 import { FeeStructure } from './pages/FeeStructure';
 import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
@@ -96,6 +97,8 @@ export function App() {
   const { me, loading, schoolId, roles } = useSession();
   const membershipId = me?.memberships.find((m) => m.schoolId === schoolId)?.membershipId;
 
+  // The office check-in screen signs in with its own screen link, not a person.
+  if (window.location.pathname === '/checkin-screen') return <CheckinScreen />;
   if (loading) return <div className="page narrow">Loading…</div>;
 
   if (!me) {
@@ -143,6 +146,16 @@ export function App() {
           </Shell>
         }
       />
+      {canSeeStaff && (
+        <Route
+          path="/attendance/staff"
+          element={
+            <Shell>
+              <StaffAttendancePage />
+            </Shell>
+          }
+        />
+      )}
       <Route
         path="/attendance/staff-leave"
         element={

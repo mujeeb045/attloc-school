@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router';
 import { api, errorText } from '../api';
+import { useSession } from '../session';
 
 /* Student leave (FR-ATT-07): requests list for class teachers and the office, and the
    leave section of a student's profile where staff record a leave a parent phoned in. */
@@ -42,11 +43,18 @@ export function leaveDays(r: Pick<LeaveRequest, 'fromDate' | 'toDate' | 'dayPart
 
 /** Tabs shared by the attendance pages. */
 export function AttendanceTabs() {
+  const { roles } = useSession();
+  const office = roles.includes('admin') || roles.includes('accountant');
   return (
     <nav className="tabs" aria-label="Attendance">
       <NavLink end to="/attendance" className={({ isActive }) => (isActive ? 'active' : '')}>
         Sections
       </NavLink>
+      {office && (
+        <NavLink to="/attendance/staff" className={({ isActive }) => (isActive ? 'active' : '')}>
+          Staff
+        </NavLink>
+      )}
       <NavLink to="/attendance/leave" className={({ isActive }) => (isActive ? 'active' : '')}>
         Student leave
       </NavLink>

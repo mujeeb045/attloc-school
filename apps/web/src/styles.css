@@ -376,3 +376,24 @@ table.register .code-A {
 table.register .code-L {
   color: #b54708;
 }
+
+/* Office check-in screen */
+.checkin-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 24px;
+}
+.checkin-clock {
+  font-size: 40px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.checkin-qr svg {
+  width: min(70vh, 80vw);
+  height: auto;
+}

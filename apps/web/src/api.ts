@@ -3,7 +3,7 @@
  * itself; this file never sees it. The chosen school is remembered for the school switcher.
  */
 
-const BASE = import.meta.env.VITE_API_BASE ?? '/api';
+export const BASE = import.meta.env.VITE_API_BASE ?? '/api';
 const DEVICE_KEY = 'attloc.deviceId';
 const SCHOOL_KEY = 'attloc.schoolId';
 

@@ -29,6 +29,7 @@ import { idParam, isoDate } from '../setup/common.js';
 import { todayIst } from '../fees/util.js';
 import { approvedLeaveOn, registerStudentLeave } from './leave.js';
 import { coveredSectionIds, registerStaffLeave } from './staff-leave.js';
+import { registerCheckin } from './checkin.js';
 
 /*
  * Student attendance (WBS 1.4.5, FR-ATT-01 to 03). The class teacher marks their section
@@ -211,6 +212,7 @@ async function sectionDay(tx: Tx, auth: Auth, sectionId: string, date: string) {
 export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
   registerStudentLeave(app);
   registerStaffLeave(app);
+  registerCheckin(app);
   const staff = { preHandler: requireRole(STAFF) };
   const office = { preHandler: requireRole(['admin', 'accountant']) };
 
