@@ -31,6 +31,7 @@ import {
   studentFeeOption,
   studentGuardian,
   type Tx,
+  queuePaymentConfirmation,
 } from '@attloc/db';
 import { formatRupees } from '@attloc/shared';
 import { authOf } from '../../auth.js';
@@ -379,6 +380,7 @@ export function registerPayments(app: FastifyInstance) {
         mode: input.mode,
         receipt: rec!.displayNo,
       });
+      await queuePaymentConfirmation(tx, schoolId, pay!.id, rec!.displayNo, rec!.id);
       return { paymentId: pay!.id, receiptId: rec!.id, receiptNo: rec!.displayNo };
     });
     return reply.code(201).send(result);

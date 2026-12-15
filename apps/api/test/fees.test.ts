@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyLateFees, auditLog, eq, sql, yearRollover } from '@attloc/db';
+import { and, applyLateFees, auditLog, eq, message, sql, yearRollover } from '@attloc/db';
 import type { Auth } from '../src/auth.js';
 import { as, seedSchool, startHarness, type Harness } from './harness.js';
 
@@ -179,6 +179,17 @@ describe('payments, receipts and cancelling (FR-FEE-05 to 08, AC-S2, AC-S7)', ()
       amountPaise: 500_000,
       lines: [{ label: 'Tuition fee – Term 1', amountPaise: 500_000 }],
     });
+
+    // The parents get a confirmation with the receipt number (FR-NOT-05).
+    const sent = await h.platform
+      .select({ title: message.title, body: message.body, link: message.link })
+      .from(message)
+      .where(and(eq(message.studentId, asha), eq(message.purpose, 'receipt')));
+    expect(sent[0]).toMatchObject({
+      title: 'Fees received for Asha',
+      link: `/receipts/${receiptId}`,
+    });
+    expect(sent[0]!.body).toContain('₹5,000 for Asha on 20-04-2026. Receipt 2026-27/000001.');
   });
 
   it('numbers receipts one after another and splits across dues', async () => {

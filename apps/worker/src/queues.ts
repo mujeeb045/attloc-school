@@ -3,6 +3,7 @@ import {
   applyLateFees,
   LogPushSender,
   purgeOldEnquiries,
+  queueFeeReminders,
   runDueRollovers,
   sendQueuedPush,
   type Db,
@@ -18,6 +19,7 @@ export const QUEUES = {
   enquiryPurge: 'retention.enquiry-purge',
   lateFees: 'fees.late-fees',
   push: 'messages.push',
+  feeReminders: 'messages.fee-reminders',
 } as const;
 
 export async function registerQueues(
@@ -67,4 +69,13 @@ export async function registerQueues(
     while ((await sendQueuedPush(db, sender)) === 500);
   });
   await boss.schedule(QUEUES.push, '* * * * *', null, { tz: 'Asia/Kolkata' });
+
+  // Fee reminders once a morning, on the school's reminder days (FR-NOT-04).
+  await boss.createQueue(QUEUES.feeReminders);
+  await boss.work(QUEUES.feeReminders, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const n = await queueFeeReminders(db, today);
+    if (n > 0) log(`fee reminders queued: ${n}`);
+  });
+  await boss.schedule(QUEUES.feeReminders, '0 9 * * *', null, { tz: 'Asia/Kolkata' });
 }

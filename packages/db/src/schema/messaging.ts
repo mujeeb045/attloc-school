@@ -164,3 +164,18 @@ export const notificationSetting = pgTable(
   },
   () => [...tenantPolicies()],
 ).enableRLS();
+
+/** When fee reminders go (FR-NOT-04): one rule per school, set by an Admin. */
+export const feeReminderRule = pgTable(
+  'fee_reminder_rule',
+  {
+    schoolId: schoolRef().primaryKey(),
+    daysBefore: integer('days_before').notNull().default(3),
+    onDueDate: boolean('on_due_date').notNull().default(true),
+    firstDaysAfter: integer('first_days_after').notNull().default(7),
+    repeatEveryDays: integer('repeat_every_days').notNull().default(15),
+    repeatMax: integer('repeat_max').notNull().default(3),
+    ...auditColumns(),
+  },
+  () => [...tenantPolicies()],
+).enableRLS();

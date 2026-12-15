@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, errorText } from '../api';
+import { useSession } from '../session';
 
 /* Messages (FR-NOT-01, 08): write a notice, see sent notices with who has read them,
    and the staff inbox. Notices go by app push and the in-app inbox, free on every plan. */
@@ -48,9 +49,11 @@ const when = (iso: string) =>
     timeZone: 'Asia/Kolkata',
   });
 
-type Tab = 'write' | 'sent' | 'inbox';
+type Tab = 'write' | 'sent' | 'inbox' | 'settings';
 
 export function MessagesPage() {
+  const { roles } = useSession();
+  const isAdmin = roles.includes('admin');
   const [tab, setTab] = useState<Tab>('write');
   const [key, setKey] = useState(0);
   return (
@@ -62,6 +65,7 @@ export function MessagesPage() {
             ['write', 'Write a notice'],
             ['sent', 'Sent and read'],
             ['inbox', 'My inbox'],
+            ...(isAdmin ? [['settings', 'Automatic alerts']] : []),
           ] as [Tab, string][]
         ).map(([k, label]) => (
           <button key={k} className={tab === k ? 'active' : ''} onClick={() => setTab(k)}>
@@ -80,6 +84,7 @@ export function MessagesPage() {
         )}
         {tab === 'sent' && <SentList key={key} />}
         {tab === 'inbox' && <Inbox />}
+        {tab === 'settings' && <AlertSettings />}
       </div>
     </div>
   );
@@ -370,5 +375,110 @@ export function Inbox() {
         </li>
       ))}
     </ul>
+  );
+}
+
+interface Settings {
+  absenceAlertOn: boolean;
+  feeRemindersOn: boolean;
+  feeReminders: {
+    daysBefore: number;
+    onDueDate: boolean;
+    firstDaysAfter: number;
+    repeatEveryDays: number;
+    repeatMax: number;
+  };
+}
+
+function AlertSettings() {
+  const [s, setS] = useState<Settings | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<Settings>('GET', '/v1/message-settings')
+      .then(setS)
+      .catch((err) => setError(errorText(err)));
+  }, []);
+  if (!s) return error ? <div className="error">{error}</div> : null;
+  const rule = (k: keyof Settings['feeReminders'], v: number | boolean) =>
+    setS({ ...s, feeReminders: { ...s.feeReminders, [k]: v } });
+  const num = (
+    k: 'daysBefore' | 'firstDaysAfter' | 'repeatEveryDays' | 'repeatMax',
+    label: string,
+  ) => (
+    <div className="field" style={{ maxWidth: 260 }}>
+      <label htmlFor={`fr-${k}`}>{label}</label>
+      <input
+        id={`fr-${k}`}
+        type="number"
+        min={0}
+        max={60}
+        value={s.feeReminders[k]}
+        onChange={(e) => rule(k, Number(e.target.value))}
+      />
+    </div>
+  );
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setError('');
+    setSaved(false);
+    try {
+      setS(await api<Settings>('PUT', '/v1/message-settings', s));
+      setSaved(true);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+  return (
+    <form onSubmit={save}>
+      <p className="hint">
+        These go by app notification and inbox. They are part of the Pro plan once plans start.
+      </p>
+      <h2>Absence alerts</h2>
+      <label>
+        <input
+          type="checkbox"
+          checked={s.absenceAlertOn}
+          onChange={(e) => setS({ ...s, absenceAlertOn: e.target.checked })}
+        />{' '}
+        Tell parents when their child is marked absent today
+      </label>
+      <h2>Fee reminders</h2>
+      <label>
+        <input
+          type="checkbox"
+          checked={s.feeRemindersOn}
+          onChange={(e) => setS({ ...s, feeRemindersOn: e.target.checked })}
+        />{' '}
+        Remind parents about fees due (at 9 am, one message a day per parent)
+      </label>
+      {s.feeRemindersOn && (
+        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', marginTop: 8 }}>
+          {num('daysBefore', 'Days before the due date (0 = none)')}
+          <div className="field">
+            <label>
+              <input
+                type="checkbox"
+                checked={s.feeReminders.onDueDate}
+                onChange={(e) => rule('onDueDate', e.target.checked)}
+              />{' '}
+              On the due date
+            </label>
+          </div>
+          {num('firstDaysAfter', 'First reminder, days after (0 = none)')}
+          {num('repeatEveryDays', 'Then every … days')}
+          {num('repeatMax', 'At most … more times')}
+        </div>
+      )}
+      <p className="hint">
+        No reminders on Sundays, Saturdays off or student holidays; they go on the next school day.
+        Paid dues are never reminded.
+      </p>
+      {error && <div className="error">{error}</div>}
+      {saved && <div>Saved.</div>}
+      <button className="primary" type="submit">
+        Save
+      </button>
+    </form>
   );
 }

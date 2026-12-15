@@ -32,3 +32,10 @@ export {
   type LedgerInput,
 } from './fees.js';
 export { sendQueuedPush, LogPushSender, type PushSender } from './push.js';
+export {
+  queueAbsenceAlerts,
+  queueFeeReminders,
+  queuePaymentConfirmation,
+  isReminderDay,
+  settingsOf as messageSettingsOf,
+} from './alerts.js';

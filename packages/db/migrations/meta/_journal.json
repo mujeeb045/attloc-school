@@ -197,6 +197,13 @@
       "when": 1797310600858,
       "tag": "0027_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797310916874,
+      "tag": "0028_fee_reminder_rule",
+      "breakpoints": true
     }
   ]
 }

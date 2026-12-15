@@ -20,6 +20,7 @@ import {
   student,
   userAccount,
   type Tx,
+  queueAbsenceAlerts,
 } from '@attloc/db';
 import { datesOfMonth, weeklyOff, type SaturdayRule } from '@attloc/shared';
 import { authOf, requireRole, STAFF, type Auth } from '../../auth.js';
@@ -415,6 +416,13 @@ export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
             changedBy: auth.userId,
           })),
         );
+      }
+      // Absence alerts go only for today's attendance (FR-NOT-03).
+      if (input.date === todayIst()) {
+        const absent = [...wanted.values()]
+          .filter((w) => w.status === 'absent')
+          .map((w) => w.studentId);
+        await queueAbsenceAlerts(tx, auth.schoolId, absent, input.date);
       }
       await audit(tx, req, wasSubmitted ? 'correct' : 'create', 'attendance_day', dayId, {
         date: input.date,
