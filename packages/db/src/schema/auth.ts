@@ -63,6 +63,8 @@ export const otpPurpose = pgEnum('otp_purpose', [
   'new_device',
   'forgot_pin',
   'signup',
+  /** A Super Admin confirming a price or offer change (FR-BIL-07). */
+  'confirm_change',
 ]);
 
 /**

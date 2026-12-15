@@ -123,6 +123,8 @@ export const errorText = (err: unknown) =>
 export interface Me {
   user: { id: string; mobile: string; displayName: string | null; credentialKind: string | null };
   memberships: { membershipId: string; schoolId: string; schoolName: string; roles: string[] }[];
+  /** Attloc's own Super Admins only. */
+  platformRole?: 'owner' | 'support' | null;
   currentSchoolId: string | null;
 }
 

@@ -6,6 +6,7 @@ import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Atte
 import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
 import { PlanPage } from './pages/Plan';
+import { PlatformPlans } from './pages/PlatformPlans';
 import { StaffLeavePage } from './pages/StaffLeave';
 import { CheckinScreen, StaffAttendancePage } from './pages/StaffAttendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
@@ -49,6 +50,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           )}
           {(isAdmin || roles.includes('accountant')) && <NavLink to="/settings/plan">Plan</NavLink>}
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
+          {me?.platformRole && <a href="/platform/plans">Super Admin</a>}
           <button className="link" onClick={() => void signOut()}>
             Sign out
           </button>
@@ -97,6 +99,29 @@ function PickSchool() {
   );
 }
 
+/** Super Admin (Attloc staff) pages. */
+function PlatformShell() {
+  const { me, signOut } = useSession();
+  return (
+    <div className="page">
+      <div className="topbar">
+        <div className="title">Attloc · Super Admin</div>
+        <nav className="nav" aria-label="Super Admin">
+          <NavLink to="/platform/plans">Plans and offers</NavLink>
+          {me && me.memberships.length > 0 && <a href="/home">My school</a>}
+          <button className="link" onClick={() => void signOut()}>
+            Sign out
+          </button>
+        </nav>
+      </div>
+      <Routes>
+        <Route path="/platform/plans" element={<PlatformPlans />} />
+        <Route path="*" element={<Navigate to="/platform/plans" replace />} />
+      </Routes>
+    </div>
+  );
+}
+
 export function App() {
   const { me, loading, schoolId, roles } = useSession();
   const membershipId = me?.memberships.find((m) => m.schoolId === schoolId)?.membershipId;
@@ -112,6 +137,11 @@ export function App() {
         <Route path="*" element={<SignIn />} />
       </Routes>
     );
+  }
+
+  // Attloc's Super Admin pages work without choosing a school.
+  if (me.platformRole && (window.location.pathname.startsWith('/platform') || !schoolId)) {
+    return <PlatformShell />;
   }
 
   if (!schoolId) {

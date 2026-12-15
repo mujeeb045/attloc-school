@@ -44,7 +44,11 @@ export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise
       : {
           authenticate: async (req) => {
             const raw = req.headers['x-test-auth'];
-            return typeof raw === 'string' ? (JSON.parse(raw) as Auth) : null;
+            if (typeof raw !== 'string') return null;
+            // { userId } alone is a signed-in person with no school (a Super Admin).
+            const auth = JSON.parse(raw) as Partial<Auth> & { userId: string };
+            req.session = { sessionId: `test-${auth.userId}`, userId: auth.userId };
+            return auth.schoolId ? (auth as Auth) : null;
           },
         }),
   });
