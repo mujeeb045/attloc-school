@@ -23,6 +23,7 @@ export default function StaffHome() {
   return (
     <Screen>
       <H2>Hello, {me?.user.displayName ?? 'there'}</H2>
+      <Button title="Check in / out" onPress={() => router.push('/checkin')} />
       <Muted>Today&apos;s attendance</Muted>
       <ErrorText>{error}</ErrorText>
       {!data && !error && <Loading />}
