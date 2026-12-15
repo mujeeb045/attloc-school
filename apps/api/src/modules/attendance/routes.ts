@@ -60,7 +60,7 @@ const markInput = z.object({
 const isAdmin = (a: Auth) => a.roles.includes('admin');
 
 /** Is this a school day for the section's class? Returns why not, or null. */
-async function notSchoolDay(tx: Tx, classId: string, date: string): Promise<string | null> {
+export async function notSchoolDay(tx: Tx, classId: string, date: string): Promise<string | null> {
   const [year] = await tx
     .select()
     .from(academicYear)

@@ -759,17 +759,23 @@ interface ReceiptData {
 }
 
 /** A printable receipt (FR-FEE-07). The browser's print saves it as PDF. */
-export function Receipt() {
+export function Receipt({
+  path = '/v1/receipts',
+  asParent = false,
+}: {
+  path?: string;
+  asParent?: boolean;
+}) {
   const { id } = useParams();
   const [search] = useSearchParams();
   const [r, setR] = useState<ReceiptData | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api<ReceiptData>('GET', `/v1/receipts/${id}`)
+    api<ReceiptData>('GET', `${path}/${id}`)
       .then(setR)
       .catch((err) => setError(errorText(err)));
-  }, [id]);
+  }, [id, path]);
 
   if (!r) return <div className="card">{error || 'Loading…'}</div>;
   return (
@@ -780,12 +786,20 @@ export function Receipt() {
           <button className="primary" onClick={() => window.print()}>
             Print or save as PDF
           </button>
-          <Link className="button" to={`/students/${r.studentId}`}>
-            Student profile
-          </Link>
-          <Link className="button" to="/fees/pay">
-            Next payment
-          </Link>
+          {asParent ? (
+            <Link className="button" to={`/children/${r.studentId}/fees`}>
+              Back to fees
+            </Link>
+          ) : (
+            <>
+              <Link className="button" to={`/students/${r.studentId}`}>
+                Student profile
+              </Link>
+              <Link className="button" to="/fees/pay">
+                Next payment
+              </Link>
+            </>
+          )}
         </div>
       </div>
       <div className="card receipt">

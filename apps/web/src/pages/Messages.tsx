@@ -493,7 +493,7 @@ function AlertSettings() {
   );
 }
 
-interface ConcernRow {
+export interface ConcernRow {
   id: string;
   studentName: string;
   className: string | null;
@@ -519,13 +519,13 @@ interface ConcernFull extends ConcernRow {
     createdAt: string;
   }[];
 }
-const CONCERN_STATUS: Record<ConcernRow['status'], string> = {
+export const CONCERN_STATUS: Record<ConcernRow['status'], string> = {
   open: 'Open',
   in_progress: 'In progress',
   resolved: 'Resolved',
   closed: 'Closed',
 };
-const CATEGORY: Record<string, string> = {
+export const CATEGORY: Record<string, string> = {
   academics: 'Studies',
   behaviour: 'Behaviour',
   bullying: 'Bullying',
@@ -627,7 +627,15 @@ function Concerns() {
   );
 }
 
-function ConcernThread({ id, onBack }: { id: string; onBack: () => void }) {
+export function ConcernThread({
+  id,
+  onBack,
+  asParent = false,
+}: {
+  id: string;
+  onBack: () => void;
+  asParent?: boolean;
+}) {
   const [c, setC] = useState<ConcernFull | null>(null);
   const [body, setBody] = useState('');
   const [internal, setInternal] = useState(false);
@@ -672,6 +680,18 @@ function ConcernThread({ id, onBack }: { id: string; onBack: () => void }) {
         ))}
       </ul>
       {error && <div className="error">{error}</div>}
+      {asParent && c.status === 'resolved' && (
+        <div className="notice">
+          The school marked this resolved. Reply if it is not, or{' '}
+          <button
+            className="link"
+            onClick={() => run(() => api('POST', `/v1/concerns/${id}/status`, { status: 'open' }))}
+          >
+            reopen it
+          </button>
+          .
+        </div>
+      )}
       {c.status !== 'closed' && (
         <form
           onSubmit={(e) => {
@@ -693,19 +713,21 @@ function ConcernThread({ id, onBack }: { id: string; onBack: () => void }) {
               onChange={(e) => setBody(e.target.value)}
             />
           </div>
-          <label>
-            <input
-              type="checkbox"
-              checked={internal}
-              onChange={(e) => setInternal(e.target.checked)}
-            />{' '}
-            Staff note only (the parent will not see it)
-          </label>
+          {!asParent && (
+            <label>
+              <input
+                type="checkbox"
+                checked={internal}
+                onChange={(e) => setInternal(e.target.checked)}
+              />{' '}
+              Staff note only (the parent will not see it)
+            </label>
+          )}
           <div style={{ marginTop: 8 }}>
             <button className="primary" type="submit">
               {internal ? 'Add note' : 'Send reply'}
             </button>{' '}
-            {c.status !== 'resolved' && (
+            {!asParent && c.status !== 'resolved' && (
               <button
                 type="button"
                 onClick={() =>

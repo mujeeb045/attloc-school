@@ -209,7 +209,16 @@ export function LeaveRequestsPage() {
 }
 
 /** Leave section of a student's profile. */
-export function StudentLeave({ studentId, canRecord }: { studentId: string; canRecord: boolean }) {
+export function StudentLeave({
+  studentId,
+  canRecord,
+  asParent = false,
+}: {
+  studentId: string;
+  canRecord: boolean;
+  /** A parent applies (it waits for the teacher) and may cancel before it starts. */
+  asParent?: boolean;
+}) {
   const [rows, setRows] = useState<LeaveRequest[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({
@@ -276,7 +285,7 @@ export function StudentLeave({ studentId, canRecord }: { studentId: string; canR
                   <td>{leaveDays(r)}</td>
                   <td>{r.reason}</td>
                   <td>
-                    {r.status === 'waiting' && canRecord ? (
+                    {r.status === 'waiting' && canRecord && !asParent ? (
                       <Decide r={r} onDone={(n) => act(r, async () => n)} />
                     ) : (
                       STATUS[r.status]
@@ -284,18 +293,19 @@ export function StudentLeave({ studentId, canRecord }: { studentId: string; canR
                     {r.decisionNote && <div className="hint">{r.decisionNote}</div>}
                   </td>
                   <td>
-                    {canRecord && (r.status === 'approved' || r.status === 'waiting') && (
-                      <button
-                        className="link"
-                        onClick={() =>
-                          act(r, () =>
-                            api<LeaveRequest>('POST', `/v1/leave-requests/${r.id}/cancel`),
-                          )
-                        }
-                      >
-                        Cancel leave
-                      </button>
-                    )}
+                    {(canRecord || asParent) &&
+                      (r.status === 'approved' || r.status === 'waiting') && (
+                        <button
+                          className="link"
+                          onClick={() =>
+                            act(r, () =>
+                              api<LeaveRequest>('POST', `/v1/leave-requests/${r.id}/cancel`),
+                            )
+                          }
+                        >
+                          Cancel leave
+                        </button>
+                      )}
                   </td>
                 </tr>
               ))}
@@ -303,9 +313,11 @@ export function StudentLeave({ studentId, canRecord }: { studentId: string; canR
           </table>
         </div>
       )}
-      {canRecord && !adding && (
+      {(canRecord || asParent) && !adding && (
         <div>
-          <button onClick={() => setAdding(true)}>Record leave</button>
+          <button onClick={() => setAdding(true)}>
+            {asParent ? 'Apply for leave' : 'Record leave'}
+          </button>
         </div>
       )}
       {adding && (
@@ -356,9 +368,13 @@ export function StudentLeave({ studentId, canRecord }: { studentId: string; canR
               onChange={(e) => setForm({ ...form, reason: e.target.value })}
             />
           </div>
-          <div className="hint">Leave you record is approved straight away.</div>
+          <div className="hint">
+            {asParent
+              ? 'The class teacher approves it; the days then show as Leave.'
+              : 'Leave you record is approved straight away.'}
+          </div>
           <button className="primary" type="submit">
-            Save leave
+            {asParent ? 'Send to the class teacher' : 'Save leave'}
           </button>{' '}
           <button type="button" className="link" onClick={() => setAdding(false)}>
             Cancel

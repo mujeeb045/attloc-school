@@ -9,6 +9,15 @@ import { PlanPage } from './pages/Plan';
 import { PlatformPlans } from './pages/PlatformPlans';
 import { PlatformSchool, PlatformSchools } from './pages/PlatformSchools';
 import { InvoiceView } from './pages/Invoice';
+import {
+  ChildAttendance,
+  ChildFees,
+  ChildLeave,
+  ParentConcerns,
+  ParentHome,
+  ParentNotices,
+  ParentShell,
+} from './pages/Parent';
 import { StaffLeavePage } from './pages/StaffLeave';
 import { CheckinScreen, StaffAttendancePage } from './pages/StaffAttendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
@@ -163,6 +172,27 @@ export function App() {
       );
     }
     return <PickSchool />;
+  }
+
+  // Parents (and nothing else in this school) get the parent screens (CHG-07).
+  if (roles.length > 0 && roles.every((r) => r === 'parent')) {
+    const page = (el: React.ReactNode) => <ParentShell>{el}</ParentShell>;
+    return (
+      <Routes>
+        <Route path="/children" element={page(<ParentHome />)} />
+        <Route path="/children/:id/attendance" element={page(<ChildAttendance />)} />
+        <Route path="/children/:id/fees" element={page(<ChildFees />)} />
+        <Route path="/children/:id/leave" element={page(<ChildLeave />)} />
+        <Route
+          path="/receipts/:id"
+          element={page(<Receipt path="/v1/parent/receipts" asParent />)}
+        />
+        <Route path="/notices" element={page(<ParentNotices />)} />
+        <Route path="/concerns" element={page(<ParentConcerns />)} />
+        <Route path="/schools" element={<PickSchool />} />
+        <Route path="*" element={<Navigate to="/children" replace />} />
+      </Routes>
+    );
   }
 
   const isAdmin = roles.includes('admin');

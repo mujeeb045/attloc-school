@@ -440,3 +440,64 @@ table.register .code-L {
 tr.current td {
   font-weight: 600;
 }
+.tiles {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.tile {
+  flex: 1 1 200px;
+  border: 1px solid #e3e6ea;
+  border-radius: 8px;
+  padding: 12px;
+}
+.tile .big {
+  font-size: 24px;
+  font-weight: 600;
+}
+.calendar {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  max-width: 560px;
+  margin: 12px 0;
+}
+.cal-head {
+  font-size: 12px;
+  color: #6b7280;
+  text-align: center;
+}
+.cal-day {
+  border-radius: 6px;
+  min-height: 52px;
+  padding: 4px;
+  background: #f3f4f6;
+  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+}
+.cal-day small {
+  font-size: 11px;
+}
+.cal-day.present {
+  background: #e7f6ec;
+}
+.cal-day.late {
+  background: #fff4d6;
+}
+.cal-day.absent {
+  background: #fde2e2;
+}
+.cal-day.leave,
+.cal-day.half_day {
+  background: #e6effc;
+}
+.cal-day.off {
+  background: transparent;
+  color: #9ca3af;
+}
+.cal-day.future {
+  background: transparent;
+  color: #c0c4ca;
+}

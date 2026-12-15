@@ -219,7 +219,7 @@ export async function studentFees(tx: Tx, studentId: string) {
 }
 
 /** What a printed receipt shows (FR-FEE-07). */
-async function receiptView(tx: Tx, receiptId: string) {
+export async function receiptView(tx: Tx, receiptId: string) {
   const [r] = await tx
     .select({
       id: receipt.id,

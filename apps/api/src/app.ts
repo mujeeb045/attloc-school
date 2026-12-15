@@ -17,6 +17,7 @@ import { feeRoutes } from './modules/fees/routes.js';
 import { attendanceRoutes } from './modules/attendance/routes.js';
 import { messageRoutes } from './modules/messages/routes.js';
 import { billingRoutes } from './modules/billing/routes.js';
+import { parentRoutes } from './modules/parent/routes.js';
 import { platformRoutes } from './modules/platform/routes.js';
 import { platformSchoolRoutes } from './modules/platform/schools.js';
 import type { Seller } from './modules/billing/invoices.js';
@@ -123,6 +124,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(attendanceRoutes, { prefix: '/v1' });
   app.register(messageRoutes, { prefix: '/v1' });
   app.register(billingRoutes, { prefix: '/v1' });
+  app.register(parentRoutes, { prefix: '/v1' });
   app.register(platformRoutes(authService), { prefix: '/v1' });
   app.register(platformSchoolRoutes, { prefix: '/v1' });
   app.register(rolloverRoutes, { prefix: '/v1' });
