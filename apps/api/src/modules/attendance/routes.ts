@@ -28,6 +28,7 @@ import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { todayIst } from '../fees/util.js';
 import { approvedLeaveOn, registerStudentLeave } from './leave.js';
+import { coveredSectionIds, registerStaffLeave } from './staff-leave.js';
 
 /*
  * Student attendance (WBS 1.4.5, FR-ATT-01 to 03). The class teacher marks their section
@@ -127,18 +128,30 @@ async function sectionOf(tx: Tx, id: string) {
 }
 
 /** What this caller may do with a section on a date. */
-function permission(auth: Auth, s: { classTeacherMembershipId: string | null }, date: string) {
+async function permission(
+  tx: Tx,
+  auth: Auth,
+  s: { id: string; classTeacherMembershipId: string | null },
+  date: string,
+) {
   if (isAdmin(auth)) return { canMark: true, markedAs: 'office' as const };
   if (auth.roles.includes('teacher') && s.classTeacherMembershipId === auth.membershipId) {
     // Class teachers mark (and fix) their own section on the day itself.
     return { canMark: date === todayIst(), markedAs: 'class_teacher' as const };
+  }
+  if (auth.roles.includes('teacher')) {
+    // A cover teacher marks while the class teacher is away (FR-ATT-08), on the day itself.
+    const covered = await coveredSectionIds(tx, auth.membershipId, date);
+    if (covered.includes(s.id)) return { canMark: date === todayIst(), markedAs: 'cover' as const };
   }
   return { canMark: false, markedAs: null };
 }
 
 async function sectionDay(tx: Tx, auth: Auth, sectionId: string, date: string) {
   const s = await sectionOf(tx, sectionId);
-  const isTeacherHere = s.classTeacherMembershipId === auth.membershipId;
+  const isTeacherHere =
+    s.classTeacherMembershipId === auth.membershipId ||
+    (await coveredSectionIds(tx, auth.membershipId, date)).includes(s.id);
   if (!isAdmin(auth) && !auth.roles.includes('accountant') && !isTeacherHere) {
     throw new AppError(403, 'forbidden', 'You can only see the sections you are class teacher of.');
   }
@@ -167,7 +180,7 @@ async function sectionDay(tx: Tx, auth: Auth, sectionId: string, date: string) {
           date,
         );
   const offReason = await notSchoolDay(tx, s.classId, date);
-  const perm = permission(auth, s, date);
+  const perm = await permission(tx, auth, s, date);
   return {
     section: { id: s.id, name: s.name, className: s.className, classId: s.classId },
     date,
@@ -197,6 +210,7 @@ async function sectionDay(tx: Tx, auth: Auth, sectionId: string, date: string) {
 
 export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
   registerStudentLeave(app);
+  registerStaffLeave(app);
   const staff = { preHandler: requireRole(STAFF) };
   const office = { preHandler: requireRole(['admin', 'accountant']) };
 
@@ -211,6 +225,7 @@ export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
         .where(and(lte(academicYear.startsOn, date), gte(academicYear.endsOn, date)));
       if (!year) return { date, sections: [] };
       const office = isAdmin(auth) || auth.roles.includes('accountant');
+      const covered = office ? [] : await coveredSectionIds(tx, auth.membershipId, date);
       const rows = await tx
         .select({
           id: section.id,
@@ -235,7 +250,12 @@ export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
         .where(
           and(
             eq(section.academicYearId, year.id),
-            office ? undefined : eq(section.classTeacherMembershipId, auth.membershipId),
+            office
+              ? undefined
+              : or(
+                  eq(section.classTeacherMembershipId, auth.membershipId),
+                  covered.length ? inArray(section.id, covered) : undefined,
+                ),
           ),
         )
         .orderBy(asc(schoolClass.sortOrder), asc(section.name));
@@ -262,12 +282,12 @@ export async function attendanceRoutes(app: FastifyInstance): Promise<void> {
     const auth = authOf(req);
     return inSchool(app, req, async (tx) => {
       const s = await sectionOf(tx, id);
-      const perm = permission(auth, s, input.date);
+      const perm = await permission(tx, auth, s, input.date);
       if (!perm.canMark) {
         throw new AppError(
           403,
           'forbidden',
-          perm.markedAs === 'class_teacher'
+          perm.markedAs === 'class_teacher' || perm.markedAs === 'cover'
             ? 'Attendance can only be marked on the day. Ask an Admin to correct an earlier day.'
             : 'Only the class teacher or an Admin can mark this section.',
         );

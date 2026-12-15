@@ -50,6 +50,12 @@ export function AttendanceTabs() {
       <NavLink to="/attendance/leave" className={({ isActive }) => (isActive ? 'active' : '')}>
         Student leave
       </NavLink>
+      <NavLink
+        to="/attendance/staff-leave"
+        className={({ isActive }) => (isActive ? 'active' : '')}
+      >
+        Staff leave
+      </NavLink>
     </nav>
   );
 }

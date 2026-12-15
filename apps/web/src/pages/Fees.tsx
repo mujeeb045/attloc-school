@@ -909,7 +909,7 @@ interface DuesReport {
 }
 
 /** Opens a CSV file in Excel: rupees as plain numbers, dates as written. */
-function downloadCsv(name: string, header: string[], rows: (string | number)[][]) {
+export function downloadCsv(name: string, header: string[], rows: (string | number)[][]) {
   const cell = (v: string | number) => {
     const s = String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

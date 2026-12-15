@@ -4,6 +4,7 @@ import { ClassesTeachers } from './pages/ClassesTeachers';
 import { DocumentTypes } from './pages/DocumentTypes';
 import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Attendance';
 import { LeaveRequestsPage } from './pages/Leave';
+import { StaffLeavePage } from './pages/StaffLeave';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
 import { FeeStructure } from './pages/FeeStructure';
 import { EnquiryList, EnquiryPage, NewEnquiry } from './pages/Enquiries';
@@ -139,6 +140,14 @@ export function App() {
         element={
           <Shell>
             <LeaveRequestsPage />
+          </Shell>
+        }
+      />
+      <Route
+        path="/attendance/staff-leave"
+        element={
+          <Shell>
+            <StaffLeavePage />
           </Shell>
         }
       />
