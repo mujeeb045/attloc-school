@@ -2,12 +2,25 @@ import { router } from 'expo-router';
 import { Text, View } from 'react-native';
 import { formatRupees } from '@attloc/shared';
 import { formatDate } from '../../lib/api';
+import { ConsentView, type ConsentInfo } from '../../lib/consent';
 import { fullName, useLoad, type Child } from '../../lib/parent';
 import { useSession } from '../../lib/session';
 import { Button, Card, colors, ErrorText, H2, Loading, Muted, s, Screen } from '../../lib/ui';
 
-/** Parent home (FR-DSH-02): each child's month and next fee due. */
+/** Parent home: the consent step on first use (CR-01), then the children. */
 export default function Children() {
+  const consent = useLoad<ConsentInfo>('/v1/parent/consent');
+  if (!consent.data) {
+    return <Screen>{consent.error ? <ErrorText>{consent.error}</ErrorText> : <Loading />}</Screen>;
+  }
+  if (consent.data.needed) {
+    return <ConsentView info={consent.data} onDone={() => void consent.reload()} />;
+  }
+  return <ChildList />;
+}
+
+/** Each child's month and next fee due (FR-DSH-02). */
+function ChildList() {
   const { data: kids, error } = useLoad<Child[]>('/v1/parent/children');
   const { signOut, me } = useSession();
   return (
@@ -15,6 +28,7 @@ export default function Children() {
       <View style={s.row}>
         <Button kind="secondary" title="Notices" onPress={() => router.push('/notices')} />
         <Button kind="secondary" title="Concerns" onPress={() => router.push('/concerns')} />
+        <Button kind="secondary" title="Privacy" onPress={() => router.push('/privacy')} />
       </View>
       <ErrorText>{error}</ErrorText>
       {!kids && !error && <Loading />}

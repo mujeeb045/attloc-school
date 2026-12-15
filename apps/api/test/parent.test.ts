@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, guardian, schoolMembership } from '@attloc/db';
+import { and, consentRecord, eq, guardian, schoolMembership } from '@attloc/db';
 import type { Auth } from '../src/auth.js';
 import { pinToday } from '../src/modules/fees/util.js';
 import { as, seedSchool, startHarness, type Harness } from './harness.js';
@@ -90,6 +90,58 @@ beforeAll(async () => {
 afterAll(async () => {
   pinToday(null);
   await h.close();
+});
+
+describe('parental consent (CR-01, CR-02)', () => {
+  it('asks the parent to agree before showing any child', async () => {
+    const blocked = await call(mother, 'GET', '/parent/children');
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().error).toBe('consent_needed');
+    expect((await call(mother, 'GET', `/parent/children/${kids.Noor}/fees`)).statusCode).toBe(403);
+
+    const c = (await call(mother, 'GET', '/parent/consent')).json();
+    expect(c.needed).toBe(true);
+    expect(c.notice.version).toBe('2026-12-draft');
+    expect(c.children.map((k: { name: string }) => k.name)).toEqual(['Noor', 'Zara']);
+
+    const stale = await call(mother, 'POST', '/parent/consent', {
+      noticeVersion: 'old',
+      whatsapp: true,
+      sms: true,
+    });
+    expect(stale.statusCode).toBe(400);
+    const ok = await call(mother, 'POST', '/parent/consent', {
+      noticeVersion: c.notice.version,
+      whatsapp: true,
+      sms: false,
+    });
+    expect(ok.json()).toEqual({ agreed: true });
+    const after = (await call(mother, 'GET', '/parent/consent')).json();
+    expect(after).toMatchObject({ needed: false, whatsapp: true, sms: false });
+    const rows = await h.platform
+      .select()
+      .from(consentRecord)
+      .where(eq(consentRecord.userId, mother.userId));
+    expect(rows).toHaveLength(4); // core + WhatsApp for each of two children
+  });
+
+  it('lets the parent turn WhatsApp off and SMS on, keeping the record', async () => {
+    const res = await call(mother, 'PUT', '/parent/consent/choices', {
+      whatsapp: false,
+      sms: true,
+    });
+    expect(res.json()).toEqual({ whatsapp: false, sms: true });
+    expect((await call(mother, 'GET', '/parent/consent')).json()).toMatchObject({
+      whatsapp: false,
+      sms: true,
+    });
+    const wa = await h.platform
+      .select()
+      .from(consentRecord)
+      .where(and(eq(consentRecord.userId, mother.userId), eq(consentRecord.purpose, 'whatsapp')));
+    expect(wa.every((r) => r.withdrawnAt !== null)).toBe(true);
+    expect((await call(teacher, 'GET', '/parent/consent')).statusCode).toBe(403);
+  });
 });
 
 describe('parent screens (FR-DSH-02, FR-ATT-04)', () => {

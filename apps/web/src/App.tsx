@@ -187,6 +187,7 @@ export function App() {
         />
         <Route path="/notices" element={page(<ParentNotices />)} />
         <Route path="/concerns" element={page(<ParentConcerns />)} />
+        <Route path="/privacy" element={<ParentShell privacy>{null}</ParentShell>} />
         <Route path="/schools" element={<PickSchool />} />
         <Route path="*" element={<Navigate to="/children" replace />} />
       </Routes>

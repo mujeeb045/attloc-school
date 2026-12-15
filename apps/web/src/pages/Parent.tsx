@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { formatRupees } from '@attloc/shared';
 import { api, errorText } from '../api';
+import { ConsentForm, PrivacySettings, useConsent } from './Privacy';
 import { useSession } from '../session';
 import { formatDate } from './Fees';
 import { StudentLeave } from './Leave';
@@ -42,9 +43,20 @@ function useChildren() {
   return { kids, error };
 }
 
-export function ParentShell({ children }: { children: React.ReactNode }) {
+export function ParentShell({
+  children,
+  privacy,
+}: {
+  children: React.ReactNode;
+  privacy?: boolean;
+}) {
   const { me, schoolId, signOut } = useSession();
   const school = me?.memberships.find((m) => m.schoolId === schoolId);
+  const consent = useConsent(schoolId);
+  let body: React.ReactNode = children;
+  if (!consent.info) body = <div className="card">{consent.error || 'Loading…'}</div>;
+  else if (consent.info.needed) body = <ConsentForm info={consent.info} onDone={consent.reload} />;
+  else if (privacy) body = <PrivacySettings info={consent.info} onChange={consent.reload} />;
   return (
     <div className="page">
       <div className="topbar">
@@ -55,13 +67,14 @@ export function ParentShell({ children }: { children: React.ReactNode }) {
           </NavLink>
           <NavLink to="/notices">Notices</NavLink>
           <NavLink to="/concerns">Concerns</NavLink>
+          <NavLink to="/privacy">Privacy</NavLink>
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           <button className="link" onClick={() => void signOut()}>
             Sign out
           </button>
         </nav>
       </div>
-      {children}
+      {body}
     </div>
   );
 }

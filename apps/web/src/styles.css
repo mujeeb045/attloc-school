@@ -508,3 +508,12 @@ a.tile:hover {
   background: transparent;
   color: #c0c4ca;
 }
+.notice-text {
+  max-height: 340px;
+  overflow-y: auto;
+  border: 1px solid #e3e6ea;
+  border-radius: 8px;
+  padding: 4px 16px;
+  margin: 12px 0;
+  background: #fafbfc;
+}

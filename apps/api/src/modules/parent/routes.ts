@@ -27,6 +27,7 @@ import { notSchoolDay } from '../attendance/routes.js';
 import { receiptView, studentFees } from '../fees/payments.js';
 import { todayIst } from '../fees/util.js';
 import { idParam } from '../setup/common.js';
+import { assertConsent, registerConsent } from './consent.js';
 
 /*
  * Parent screens (FR-DSH-02, FR-ATT-04, FR-ACC-03 parent web, FR-ACC-06): a parent sees only
@@ -53,6 +54,7 @@ async function myChildIds(tx: Tx, auth: Auth): Promise<string[]> {
 }
 
 async function assertMine(tx: Tx, auth: Auth, studentId: string) {
+  await assertConsent(tx, auth);
   if (!(await myChildIds(tx, auth)).includes(studentId)) {
     throw new AppError(404, 'not_found', 'Child not found.');
   }
@@ -143,10 +145,13 @@ async function attendanceMonth(tx: Tx, studentId: string, month: string) {
 }
 
 export async function parentRoutes(app: FastifyInstance) {
+  registerConsent(app);
+
   /** Parent home: each child with this month's attendance and the next amount due. */
   app.get('/parent/children', PARENT, async (req) => {
     const auth = authOf(req);
     return inSchool(app, req, async (tx) => {
+      await assertConsent(tx, auth);
       const ids = await myChildIds(tx, auth);
       if (ids.length === 0) return [];
       const kids = await tx
