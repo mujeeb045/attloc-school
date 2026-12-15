@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, isReminderDay, message, queueFeeReminders, studentDue } from '@attloc/db';
+import {
+  and,
+  eq,
+  isReminderDay,
+  message,
+  queueFeeReminders,
+  schoolSubscription,
+  studentDue,
+} from '@attloc/db';
 import type { Auth } from '../src/auth.js';
 import { pinToday } from '../src/modules/fees/util.js';
 import { as, seedSchool, startHarness, type Harness } from './harness.js';
@@ -35,6 +43,15 @@ beforeAll(async () => {
     Auth,
     Auth,
   ];
+  // Automatic alerts are a Pro feature.
+  await h.platform.insert(schoolSubscription).values({
+    schoolId: admin.schoolId,
+    planCode: 'pro_300',
+    status: 'active',
+    startsOn: '2026-04-01',
+    endsOn: '2027-03-31',
+    source: 'upgrade',
+  });
   yearId = (await call(admin, 'POST', '/academic-years', { startYear: 2026 })).json().id;
   const classId = (await call(admin, 'POST', '/classes', { names: ['8'] })).json()[0].id;
   sectionId = (

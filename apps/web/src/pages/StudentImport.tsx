@@ -221,7 +221,9 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
             </button>
             <button
               className="primary"
-              disabled={busy || result.valid === 0 || result.errorCount > 0}
+              disabled={
+                busy || result.valid === 0 || result.errorCount > 0 || Boolean(result.limit)
+              }
               onClick={() => void send(true)}
             >
               Import {result.valid} students

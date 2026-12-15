@@ -39,6 +39,7 @@ import {
   updateStudent,
 } from './schemas.js';
 import type { z } from 'zod';
+import { assertStudentRoom } from '../billing/plan.js';
 
 /*
  * Students and their parents (WBS 1.4.3: FR-STU-01..05, FR-STU-09, FR-ACC-06, CHG-17, H2, H4).
@@ -290,6 +291,7 @@ export async function studentRoutes(app: FastifyInstance): Promise<void> {
     // before its current year starts still gets ordinary, active students.
     // A year not yet rolled over to is "joining" even if its first day has passed.
     if (year.status === 'closed') throw badRequest('That academic year has closed.');
+    await assertStudentRoom(tx, auth.schoolId, 1);
     const joining = !year.isCurrent;
     const admittedOn = input.admittedOn ?? (joining ? year.startsOn : todayIst());
     const fromDate = admittedOn > year.startsOn ? admittedOn : year.startsOn;

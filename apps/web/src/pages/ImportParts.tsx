@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { useState } from 'react';
 import { excelDate, readSheetFile, type Cell, type Sheet } from '../lib/sheet';
 
@@ -172,6 +173,8 @@ export interface CheckSummary {
   errors: { row: number; messages: string[] }[];
   errorCount: number;
   imported: number;
+  /** Set when the file would take the school over its plan's student limit. */
+  limit?: string | null;
 }
 
 export function CheckHeadline({ result, noun }: { result: CheckSummary; noun: string }) {
@@ -180,6 +183,11 @@ export function CheckHeadline({ result, noun }: { result: CheckSummary; noun: st
       {result.valid} of {result.total} {noun} are ready.
       {result.errorCount > 0 &&
         ` ${result.errorCount} ${result.errorCount === 1 ? 'row needs' : 'rows need'} fixing: correct the file, choose it again, and check. Nothing is imported until every row is right.`}
+      {result.limit && (
+        <div className="error" role="alert">
+          {result.limit} <Link to="/settings/plan">See plans</Link>
+        </div>
+      )}
     </div>
   );
 }

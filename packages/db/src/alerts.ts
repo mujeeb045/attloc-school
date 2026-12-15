@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, isNotNull, sql } from 'drizzle-orm';
 import { weeklyOff, type SaturdayRule } from '@attloc/shared';
 import type { Db, Tx } from './client.js';
 import { outstandingSql } from './fees.js';
+import { isPro } from './plans.js';
 import { payment, studentDue } from './schema/fees.js';
 import { feeReminderRule, message, notificationSetting } from './schema/messaging.js';
 import { academicYear, holiday } from './schema/setup.js';
@@ -10,7 +11,8 @@ import { guardian, student, studentGuardian } from './schema/students.js';
 /*
  * Automatic messages (FR-NOT-03 to 05): absence alerts, fee reminders and payment
  * confirmations, queued as push + inbox messages for each parent number that gets
- * messages. The worker sends them. On the Pro plan only once plans exist (WBS 1.4.7).
+ * messages. The worker sends them. Absence alerts and fee reminders are Pro features
+ * (CHG-03); payment confirmations go on every plan (FR-NOT-05).
  */
 
 type Q = Db | Tx;
@@ -65,6 +67,7 @@ export async function queueAbsenceAlerts(
   date: string,
 ): Promise<number> {
   if (studentIds.length === 0 || !(await settingsOf(tx, schoolId)).absenceAlertOn) return 0;
+  if (!(await isPro(tx, schoolId, date))) return 0;
   const parents = await parentsOf(tx, studentIds);
   let n = 0;
   for (const p of parents) {
@@ -196,6 +199,7 @@ export async function queueFeeReminders(db: Db, today: string): Promise<number> 
   let queued = 0;
   for (const [schoolId, list] of bySchool) {
     if (!(await settingsOf(db, schoolId)).feeRemindersOn) continue;
+    if (!(await isPro(db, schoolId, today))) continue;
     if (await studentDayOff(db, schoolId, today)) continue;
     const [r] = await db
       .select()

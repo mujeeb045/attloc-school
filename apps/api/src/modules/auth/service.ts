@@ -10,12 +10,15 @@ import {
   school,
   schoolMembership,
   sql,
+  schoolSubscription,
   staffMember,
+  startTrial,
   userAccount,
   type Db,
 } from '@attloc/db';
 import { newId } from '@attloc/shared';
 import { AppError } from '../../errors.js';
+import { todayIst } from '../fees/util.js';
 import type { OtpSender } from './otp-sender.js';
 import {
   checkCredential,
@@ -526,6 +529,14 @@ export class AuthService {
         createdBy: user!.id,
         updatedBy: user!.id,
       });
+      // 14 days of Pro to try (FR-BIL-04): one trial per mobile, across all its schools.
+      const [hadTrial] = await tx
+        .select({ id: schoolSubscription.id })
+        .from(schoolSubscription)
+        .innerJoin(school, eq(school.id, schoolSubscription.schoolId))
+        .where(and(eq(school.createdBy, user!.id), eq(schoolSubscription.source, 'trial')))
+        .limit(1);
+      if (!hadTrial) await startTrial(tx, created!.id, todayIst(now), user!.id);
       await tx.insert(auditLog).values({
         schoolId: created!.id,
         actorUserId: user!.id,

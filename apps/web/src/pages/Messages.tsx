@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
 
@@ -381,6 +382,7 @@ export function Inbox() {
 }
 
 interface Settings {
+  isPro?: boolean;
   absenceAlertOn: boolean;
   feeRemindersOn: boolean;
   feeReminders: {
@@ -434,8 +436,14 @@ function AlertSettings() {
   return (
     <form onSubmit={save}>
       <p className="hint">
-        These go by app notification and inbox. They are part of the Pro plan once plans start.
+        These go by app notification and inbox. Automatic alerts and reminders are part of Pro.
       </p>
+      {!s.isPro && (
+        <div className="notice">
+          Your school is on the Free plan, so these are not being sent.{' '}
+          <Link to="/settings/plan">See plans</Link>
+        </div>
+      )}
       <h2>Absence alerts</h2>
       <label>
         <input

@@ -1,5 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, auditLog, eq, schoolMembership, userAccount } from '@attloc/db';
+import {
+  and,
+  auditLog,
+  eq,
+  school,
+  schoolMembership,
+  schoolSubscription,
+  userAccount,
+} from '@attloc/db';
 import { seedSchool, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
@@ -410,6 +418,32 @@ describe('school registration (FR-ACC-01)', () => {
       headers,
     });
     expect(year.statusCode).toBe(201);
+
+    // A new school tries Pro for 14 days (FR-BIL-04).
+    const plan = (await get('/billing/plan', headers)).json();
+    expect(plan.current).toMatchObject({ code: 'pro_300', status: 'trial', isPro: true });
+    expect(plan.plans.map((p: { code: string }) => p.code)).toContain('free');
+
+    // One trial per mobile: a second school from the same number starts on Free.
+    h.advance(31 * SEC);
+    const again = await post('/auth/register', {
+      ...form,
+      schoolName: 'Oaks Annexe',
+      mobile,
+      ...web,
+    });
+    const second = await post('/auth/otp/verify', {
+      challengeId: again.json().challengeId,
+      code: h.otp.sent.get(mobile),
+      ...web,
+    });
+    const trials = await h.platform
+      .select({ name: school.name })
+      .from(schoolSubscription)
+      .innerJoin(school, eq(school.id, schoolSubscription.schoolId))
+      .where(eq(school.phone, mobile));
+    expect(second.json()).toMatchObject({ signedIn: true });
+    expect(trials).toEqual([{ name: 'Little Oaks School' }]);
   });
 
   it('lets an existing user register a second school without a new PIN', async () => {

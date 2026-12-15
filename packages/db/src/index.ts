@@ -39,4 +39,13 @@ export {
   isReminderDay,
   settingsOf as messageSettingsOf,
 } from './alerts.js';
+export {
+  currentPlan,
+  isPro,
+  countedStudents,
+  startTrial,
+  TRIAL_DAYS,
+  TRIAL_PLAN,
+  type CurrentPlan,
+} from './plans.js';
 export { escalateConcerns, closeResolvedConcerns } from './concern-jobs.js';

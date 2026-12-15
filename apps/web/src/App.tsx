@@ -5,6 +5,7 @@ import { DocumentTypes } from './pages/DocumentTypes';
 import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Attendance';
 import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
+import { PlanPage } from './pages/Plan';
 import { StaffLeavePage } from './pages/StaffLeave';
 import { CheckinScreen, StaffAttendancePage } from './pages/StaffAttendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
@@ -46,6 +47,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {(isAdmin || roles.includes('accountant')) && (
             <NavLink to="/settings/staff">Staff</NavLink>
           )}
+          {(isAdmin || roles.includes('accountant')) && <NavLink to="/settings/plan">Plan</NavLink>}
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           <button className="link" onClick={() => void signOut()}>
             Sign out
@@ -332,6 +334,16 @@ export function App() {
             }
           />
         </>
+      )}
+      {canSeeStaff && (
+        <Route
+          path="/settings/plan"
+          element={
+            <Shell>
+              <PlanPage />
+            </Shell>
+          }
+        />
       )}
       {canSeeStaff && (
         <Route

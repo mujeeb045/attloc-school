@@ -1,6 +1,16 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { academicYear, eq, schoolClass, section, sql, student, type Tx } from '@attloc/db';
+import {
+  academicYear,
+  countedStudents,
+  currentPlan,
+  eq,
+  schoolClass,
+  section,
+  sql,
+  student,
+  type Tx,
+} from '@attloc/db';
 import {
   classKey,
   classSuggestionKey,
@@ -12,6 +22,8 @@ import { authOf, requireRole } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest } from '../../errors.js';
 import { loginsFor } from '../../logins.js';
+import { limitMessage } from '../billing/plan.js';
+import { todayIst } from '../fees/util.js';
 import { aadhaarSchema, createStudent } from './schemas.js';
 import type { CreateStudent } from './routes.js';
 
@@ -208,7 +220,11 @@ export function registerStudentImport(app: FastifyInstance, insertStudent: Inser
       );
       // Do not create logins for a file that will be refused: check first, without saving.
       const check = await inSchool(app, req, (tx) => evaluate(tx, false));
-      if (check.errors.length > 0 || check.classes.some((c) => c.status === 'suggested')) {
+      if (
+        check.errors.length > 0 ||
+        check.limit ||
+        check.classes.some((c) => c.status === 'suggested')
+      ) {
         return { ...check, imported: 0 };
       }
       logins = await loginsFor(app, req, people);
@@ -369,7 +385,14 @@ export function registerStudentImport(app: FastifyInstance, insertStudent: Inser
         newSections: [...newSections.values()],
         imported: 0,
       };
-      if (!save || errors.length > 0) return summary;
+      // Free plan cap (FR-BIL-01): refuse the whole file, with the upgrade prompt.
+      const p = await currentPlan(tx, authOf(req).schoolId, todayIst());
+      const counted = await countedStudents(tx, authOf(req).schoolId);
+      const limit =
+        ready.length > 0 && counted + ready.length > p.studentLimit
+          ? limitMessage(p.name, p.studentLimit, counted, ready.length)
+          : null;
+      if (!save || errors.length > 0 || limit) return { ...summary, limit };
 
       for (const { input } of ready) {
         await insertStudent(
@@ -385,7 +408,7 @@ export function registerStudentImport(app: FastifyInstance, insertStudent: Inser
         newClasses: summary.classes.filter((c) => c.status === 'new').map((c) => c.name),
         newSections: summary.newSections,
       });
-      return { ...summary, imported: ready.length };
+      return { ...summary, limit, imported: ready.length };
     }
   }
 

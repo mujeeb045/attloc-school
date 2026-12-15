@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { feeReminderRule, notificationSetting } from '@attloc/db';
+import { currentPlan, feeReminderRule, notificationSetting } from '@attloc/db';
 import { authOf, requireRole } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
+import { todayIst } from '../fees/util.js';
 
 /** Settings > Messages and alerts: absence alerts, fee reminders and their days. */
 export function registerMessageSettings(app: FastifyInstance) {
@@ -18,7 +19,10 @@ export function registerMessageSettings(app: FastifyInstance) {
     inSchool(app, req, async (tx) => {
       const [s] = await tx.select().from(notificationSetting);
       const [r] = await tx.select().from(feeReminderRule);
+      const plan = await currentPlan(tx, authOf(req).schoolId, todayIst());
       return {
+        /** Automatic alerts and reminders only go out on Pro (or the trial). */
+        isPro: plan.isPro,
         absenceAlertOn: s?.absenceAlertOn ?? true,
         feeRemindersOn: s?.feeRemindersOn ?? true,
         feeReminders: r

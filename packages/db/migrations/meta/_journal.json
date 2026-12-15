@@ -218,6 +218,20 @@
       "when": 1797311356431,
       "tag": "0030_concerns_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797311996077,
+      "tag": "0031_plans",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797311996994,
+      "tag": "0032_plans_seed",
+      "breakpoints": true
     }
   ]
 }

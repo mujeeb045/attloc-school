@@ -16,6 +16,7 @@ import { enquiryRoutes } from './modules/enquiries/routes.js';
 import { feeRoutes } from './modules/fees/routes.js';
 import { attendanceRoutes } from './modules/attendance/routes.js';
 import { messageRoutes } from './modules/messages/routes.js';
+import { billingRoutes } from './modules/billing/routes.js';
 import { rolloverRoutes } from './modules/rollover/routes.js';
 
 export interface AppDeps {
@@ -111,6 +112,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(feeRoutes, { prefix: '/v1' });
   app.register(attendanceRoutes, { prefix: '/v1' });
   app.register(messageRoutes, { prefix: '/v1' });
+  app.register(billingRoutes, { prefix: '/v1' });
   app.register(rolloverRoutes, { prefix: '/v1' });
 
   return app;
