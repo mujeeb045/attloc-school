@@ -49,7 +49,7 @@ const when = (iso: string) =>
     timeZone: 'Asia/Kolkata',
   });
 
-type Tab = 'write' | 'sent' | 'inbox' | 'settings';
+type Tab = 'write' | 'sent' | 'inbox' | 'concerns' | 'settings';
 
 export function MessagesPage() {
   const { roles } = useSession();
@@ -65,6 +65,7 @@ export function MessagesPage() {
             ['write', 'Write a notice'],
             ['sent', 'Sent and read'],
             ['inbox', 'My inbox'],
+            ...(isAdmin || roles.includes('teacher') ? [['concerns', 'Parent concerns']] : []),
             ...(isAdmin ? [['settings', 'Automatic alerts']] : []),
           ] as [Tab, string][]
         ).map(([k, label]) => (
@@ -84,6 +85,7 @@ export function MessagesPage() {
         )}
         {tab === 'sent' && <SentList key={key} />}
         {tab === 'inbox' && <Inbox />}
+        {tab === 'concerns' && <Concerns />}
         {tab === 'settings' && <AlertSettings />}
       </div>
     </div>
@@ -480,5 +482,243 @@ function AlertSettings() {
         Save
       </button>
     </form>
+  );
+}
+
+interface ConcernRow {
+  id: string;
+  studentName: string;
+  className: string | null;
+  sectionName: string | null;
+  category: string;
+  title: string;
+  status: 'open' | 'in_progress' | 'resolved' | 'closed';
+  raisedByName: string | null;
+  createdAt: string;
+  replyDueAt: string;
+  firstReplyAt: string | null;
+  escalatedAt: string | null;
+}
+interface ConcernFull extends ConcernRow {
+  description: string;
+  youAre: 'admin' | 'teacher' | 'parent';
+  messages: {
+    id: string;
+    authorRole: 'parent' | 'teacher' | 'admin' | 'system';
+    authorName: string | null;
+    body: string;
+    isInternalNote: boolean;
+    createdAt: string;
+  }[];
+}
+const CONCERN_STATUS: Record<ConcernRow['status'], string> = {
+  open: 'Open',
+  in_progress: 'In progress',
+  resolved: 'Resolved',
+  closed: 'Closed',
+};
+const CATEGORY: Record<string, string> = {
+  academics: 'Studies',
+  behaviour: 'Behaviour',
+  bullying: 'Bullying',
+  health: 'Health',
+  transport: 'Transport',
+  fees: 'Fees',
+  facilities: 'Facilities',
+  other: 'Other',
+};
+
+function Concerns() {
+  const [show, setShow] = useState<'active' | 'all'>('active');
+  const [rows, setRows] = useState<ConcernRow[] | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [key, setKey] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<{ concerns: ConcernRow[] }>('GET', `/v1/concerns?status=${show}`)
+      .then((r) => setRows(r.concerns))
+      .catch((err) => setError(errorText(err)));
+  }, [show, key]);
+  if (open) {
+    return (
+      <ConcernThread
+        id={open}
+        onBack={() => {
+          setOpen(null);
+          setKey((k) => k + 1);
+        }}
+      />
+    );
+  }
+  return (
+    <>
+      <div className="segmented" role="group" aria-label="Show" style={{ marginBottom: 12 }}>
+        <button
+          className={show === 'active' ? 'on choice' : 'choice'}
+          onClick={() => setShow('active')}
+        >
+          Not closed
+        </button>
+        <button className={show === 'all' ? 'on choice' : 'choice'} onClick={() => setShow('all')}>
+          All
+        </button>
+      </div>
+      <p className="hint">
+        Parents raise concerns in the app. They go to the class teacher; if nobody replies within 48
+        hours (Sundays not counted) the Admins get them too.
+      </p>
+      {error && <div className="error">{error}</div>}
+      {rows && rows.length === 0 && <div className="hint">No concerns.</div>}
+      {rows && rows.length > 0 && (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Concern</th>
+                <th>Child</th>
+                <th>Raised</th>
+                <th>State</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <button className="link" onClick={() => setOpen(c.id)}>
+                      {c.title}
+                    </button>
+                    <div className="hint">{CATEGORY[c.category]}</div>
+                  </td>
+                  <td>
+                    {c.studentName}
+                    <div className="hint">
+                      {c.className} {c.sectionName}
+                    </div>
+                  </td>
+                  <td>
+                    {when(c.createdAt)}
+                    <div className="hint">by {c.raisedByName}</div>
+                  </td>
+                  <td>
+                    {CONCERN_STATUS[c.status]}
+                    {!c.firstReplyAt && c.status === 'open' && (
+                      <div className={c.escalatedAt ? 'error' : 'hint'}>
+                        {c.escalatedAt
+                          ? 'No reply yet: sent to Admins'
+                          : `Reply by ${when(c.replyDueAt)}`}
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
+function ConcernThread({ id, onBack }: { id: string; onBack: () => void }) {
+  const [c, setC] = useState<ConcernFull | null>(null);
+  const [body, setBody] = useState('');
+  const [internal, setInternal] = useState(false);
+  const [key, setKey] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    api<ConcernFull>('GET', `/v1/concerns/${id}`)
+      .then(setC)
+      .catch((err) => setError(errorText(err)));
+  }, [id, key]);
+  async function run(fn: () => Promise<unknown>) {
+    setError('');
+    try {
+      await fn();
+      setKey((k) => k + 1);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+  if (!c) return error ? <div className="error">{error}</div> : null;
+  return (
+    <>
+      <button className="link" onClick={onBack}>
+        ← All concerns
+      </button>
+      <h2>{c.title}</h2>
+      <div className="hint">
+        {CATEGORY[c.category]} · {c.studentName} ({c.className} {c.sectionName}) · raised by{' '}
+        {c.raisedByName} on {when(c.createdAt)} · {CONCERN_STATUS[c.status]}
+      </div>
+      <p style={{ whiteSpace: 'pre-wrap' }}>{c.description}</p>
+      <ul className="inbox">
+        {c.messages.map((m) => (
+          <li key={m.id} className={m.isInternalNote ? 'note' : ''}>
+            <strong>
+              {m.authorRole === 'system' ? 'Attloc' : m.authorName}
+              {m.isInternalNote && ' (staff note, parent does not see it)'}
+            </strong>
+            <span className="hint"> · {when(m.createdAt)}</span>
+            <p style={{ whiteSpace: 'pre-wrap', margin: '4px 0 0' }}>{m.body}</p>
+          </li>
+        ))}
+      </ul>
+      {error && <div className="error">{error}</div>}
+      {c.status !== 'closed' && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await api('POST', `/v1/concerns/${id}/messages`, { body, internal });
+              setBody('');
+              setInternal(false);
+            });
+          }}
+        >
+          <div className="field">
+            <label htmlFor="c-reply">Reply</label>
+            <textarea
+              id="c-reply"
+              rows={3}
+              required
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
+          </div>
+          <label>
+            <input
+              type="checkbox"
+              checked={internal}
+              onChange={(e) => setInternal(e.target.checked)}
+            />{' '}
+            Staff note only (the parent will not see it)
+          </label>
+          <div style={{ marginTop: 8 }}>
+            <button className="primary" type="submit">
+              {internal ? 'Add note' : 'Send reply'}
+            </button>{' '}
+            {c.status !== 'resolved' && (
+              <button
+                type="button"
+                onClick={() =>
+                  run(() => api('POST', `/v1/concerns/${id}/status`, { status: 'resolved' }))
+                }
+              >
+                Mark resolved
+              </button>
+            )}{' '}
+            <button
+              type="button"
+              className="link"
+              onClick={() =>
+                run(() => api('POST', `/v1/concerns/${id}/status`, { status: 'closed' }))
+              }
+            >
+              Close
+            </button>
+          </div>
+        </form>
+      )}
+    </>
   );
 }

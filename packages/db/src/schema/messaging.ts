@@ -179,3 +179,97 @@ export const feeReminderRule = pgTable(
   },
   () => [...tenantPolicies()],
 ).enableRLS();
+
+/*
+ * Parent concerns (FR-NOT-12, CHG-16): a parent raises a concern about their child; it goes
+ * to the class teacher and escalates to the Admins if nobody replies in time. Push only.
+ */
+export const concernCategory = pgEnum('concern_category', [
+  'academics',
+  'behaviour',
+  'bullying',
+  'health',
+  'transport',
+  'fees',
+  'facilities',
+  'other',
+]);
+export const concernStatus = pgEnum('concern_status', [
+  'open',
+  'in_progress',
+  'resolved',
+  'closed',
+]);
+
+export const concern = pgTable(
+  'concern',
+  {
+    id: id(),
+    schoolId: schoolRef(),
+    studentId: uuid('student_id').notNull(),
+    raisedByUserId: uuid('raised_by_user_id')
+      .notNull()
+      .references(() => userAccount.id),
+    category: concernCategory('category').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    photoFileId: uuid('photo_file_id'),
+    status: concernStatus('status').notNull().default('open'),
+    assignedToMembershipId: uuid('assigned_to_membership_id'),
+    replyDueAt: timestamp('reply_due_at', { withTimezone: true }).notNull(),
+    firstReplyAt: timestamp('first_reply_at', { withTimezone: true }),
+    escalatedAt: timestamp('escalated_at', { withTimezone: true }),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    reopenedCount: integer('reopened_count').notNull().default(0),
+    ...auditColumns(),
+  },
+  (t) => [
+    unique('concern_school_id_key').on(t.schoolId, t.id),
+    index('concern_status_idx').on(t.schoolId, t.status),
+    index('concern_student_idx').on(t.studentId),
+    ...tenantPolicies(),
+  ],
+).enableRLS();
+
+export const concernAuthorRole = pgEnum('concern_author_role', [
+  'parent',
+  'teacher',
+  'admin',
+  'system',
+]);
+
+export const concernMessage = pgTable(
+  'concern_message',
+  {
+    id: id(),
+    schoolId: schoolRef(),
+    concernId: uuid('concern_id').notNull(),
+    authorUserId: uuid('author_user_id').references(() => userAccount.id),
+    authorRole: concernAuthorRole('author_role').notNull(),
+    body: text('body').notNull(),
+    isInternalNote: boolean('is_internal_note').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('concern_message_concern_idx').on(t.concernId, t.createdAt),
+    foreignKey({
+      name: 'concern_message_concern_fk',
+      columns: [t.schoolId, t.concernId],
+      foreignColumns: [concern.schoolId, concern.id],
+    }),
+    ...tenantPolicies(),
+  ],
+).enableRLS();
+
+export const concernSetting = pgTable(
+  'concern_setting',
+  {
+    schoolId: schoolRef().primaryKey(),
+    enabled: boolean('enabled').notNull().default(true),
+    escalateAfterHours: integer('escalate_after_hours').notNull().default(48),
+    closeAfterResolvedDays: integer('close_after_resolved_days').notNull().default(7),
+    ...auditColumns(),
+  },
+  () => [...tenantPolicies()],
+).enableRLS();

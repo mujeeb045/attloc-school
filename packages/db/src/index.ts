@@ -39,3 +39,4 @@ export {
   isReminderDay,
   settingsOf as messageSettingsOf,
 } from './alerts.js';
+export { escalateConcerns, closeResolvedConcerns } from './concern-jobs.js';

@@ -410,3 +410,7 @@ table.register .code-L {
 .inbox li.unread button {
   font-weight: 700;
 }
+.inbox li.note {
+  background: #fff8e1;
+  padding-left: 8px;
+}

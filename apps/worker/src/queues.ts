@@ -1,6 +1,8 @@
 import type { PgBoss } from 'pg-boss';
 import {
   applyLateFees,
+  closeResolvedConcerns,
+  escalateConcerns,
   LogPushSender,
   purgeOldEnquiries,
   queueFeeReminders,
@@ -20,6 +22,7 @@ export const QUEUES = {
   lateFees: 'fees.late-fees',
   push: 'messages.push',
   feeReminders: 'messages.fee-reminders',
+  concerns: 'messages.concern-timers',
 } as const;
 
 export async function registerQueues(
@@ -78,4 +81,14 @@ export async function registerQueues(
     if (n > 0) log(`fee reminders queued: ${n}`);
   });
   await boss.schedule(QUEUES.feeReminders, '0 9 * * *', null, { tz: 'Asia/Kolkata' });
+
+  // Parent concerns: escalate unanswered ones, close resolved ones (FR-NOT-12).
+  await boss.createQueue(QUEUES.concerns);
+  await boss.work(QUEUES.concerns, async () => {
+    const now = new Date();
+    const up = await escalateConcerns(db, now);
+    const closed = await closeResolvedConcerns(db, now);
+    if (up + closed > 0) log(`concerns escalated ${up}, closed ${closed}`);
+  });
+  await boss.schedule(QUEUES.concerns, '*/15 * * * *', null, { tz: 'Asia/Kolkata' });
 }
