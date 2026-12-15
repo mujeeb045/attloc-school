@@ -7,6 +7,8 @@ import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
 import { PlanPage } from './pages/Plan';
 import { PlatformPlans } from './pages/PlatformPlans';
+import { PlatformSchool, PlatformSchools } from './pages/PlatformSchools';
+import { InvoiceView } from './pages/Invoice';
 import { StaffLeavePage } from './pages/StaffLeave';
 import { CheckinScreen, StaffAttendancePage } from './pages/StaffAttendance';
 import { FeesHome, Receipt, RecordPayment } from './pages/Fees';
@@ -107,6 +109,9 @@ function PlatformShell() {
       <div className="topbar">
         <div className="title">Attloc · Super Admin</div>
         <nav className="nav" aria-label="Super Admin">
+          <NavLink to="/platform/schools" end>
+            Schools
+          </NavLink>
           <NavLink to="/platform/plans">Plans and offers</NavLink>
           {me && me.memberships.length > 0 && <a href="/home">My school</a>}
           <button className="link" onClick={() => void signOut()}>
@@ -116,7 +121,9 @@ function PlatformShell() {
       </div>
       <Routes>
         <Route path="/platform/plans" element={<PlatformPlans />} />
-        <Route path="*" element={<Navigate to="/platform/plans" replace />} />
+        <Route path="/platform/schools" element={<PlatformSchools />} />
+        <Route path="/platform/schools/:id" element={<PlatformSchool />} />
+        <Route path="*" element={<Navigate to="/platform/schools" replace />} />
       </Routes>
     </div>
   );
@@ -364,6 +371,16 @@ export function App() {
             }
           />
         </>
+      )}
+      {canSeeStaff && (
+        <Route
+          path="/settings/plan/invoices/:id"
+          element={
+            <Shell>
+              <InvoiceView path="/v1/billing/invoices" back="/settings/plan" />
+            </Shell>
+          }
+        />
       )}
       {canSeeStaff && (
         <Route

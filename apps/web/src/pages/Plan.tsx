@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { formatRupees } from '@attloc/shared';
+import { Link } from 'react-router';
 import { api, errorText } from '../api';
+import { invoiceStatus, type InvoiceData } from './Invoice';
 import { formatDate } from './Fees';
 
 interface PlanInfo {
@@ -41,11 +43,15 @@ const PRO_FEATURES = [
 /** Settings > Plan and billing: the school's plan, its student limit and Pro prices (FR-BIL-01). */
 export function PlanPage() {
   const [info, setInfo] = useState<PlanInfo | null>(null);
+  const [invoices, setInvoices] = useState<InvoiceData[]>([]);
   const [error, setError] = useState('');
   useEffect(() => {
     api<PlanInfo>('GET', '/v1/billing/plan')
       .then(setInfo)
       .catch((err) => setError(errorText(err)));
+    api<InvoiceData[]>('GET', '/v1/billing/invoices')
+      .then(setInvoices)
+      .catch(() => undefined);
   }, []);
   if (!info) return <div className="card">{error || 'Loading…'}</div>;
 
@@ -150,6 +156,35 @@ export function PlanPage() {
         Online upgrade with UPI or card is coming soon. Until then, call or WhatsApp Attloc to
         upgrade and we will switch your school over the same day.
       </p>
+      {invoices.length > 0 && (
+        <>
+          <h2>Invoices from Attloc</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>No.</th>
+                <th>Date</th>
+                <th>For</th>
+                <th style={{ textAlign: 'right' }}>Total</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((i) => (
+                <tr key={i.id}>
+                  <td>
+                    <Link to={`/settings/plan/invoices/${i.id}`}>{i.invoiceNo}</Link>
+                  </td>
+                  <td>{formatDate(i.issuedOn)}</td>
+                  <td>{i.description}</td>
+                  <td style={{ textAlign: 'right' }}>{formatRupees(i.totalPaise)}</td>
+                  <td>{invoiceStatus(i)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
     </div>
   );
 }

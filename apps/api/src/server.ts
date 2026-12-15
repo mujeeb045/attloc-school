@@ -20,6 +20,12 @@ const app = buildApp({
   fileStore: new LocalFileStore(config.FILE_DIR),
   secureCookies: config.NODE_ENV !== 'development',
   logLevel: config.LOG_LEVEL,
+  seller: {
+    name: config.SELLER_NAME,
+    address: config.SELLER_ADDRESS,
+    state: config.SELLER_STATE,
+    gstin: config.SELLER_GSTIN || null,
+  },
 });
 
 async function shutdown(signal: string): Promise<void> {

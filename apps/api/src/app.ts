@@ -18,6 +18,8 @@ import { attendanceRoutes } from './modules/attendance/routes.js';
 import { messageRoutes } from './modules/messages/routes.js';
 import { billingRoutes } from './modules/billing/routes.js';
 import { platformRoutes } from './modules/platform/routes.js';
+import { platformSchoolRoutes } from './modules/platform/schools.js';
+import type { Seller } from './modules/billing/invoices.js';
 import { rolloverRoutes } from './modules/rollover/routes.js';
 
 export interface AppDeps {
@@ -38,6 +40,8 @@ export interface AppDeps {
   authenticate?: Authenticate;
   /** Clock for tests. */
   now?: () => Date;
+  /** Our business details for invoices to schools. */
+  seller?: Seller;
   logLevel?: string;
 }
 
@@ -47,6 +51,7 @@ declare module 'fastify' {
     platformDb: Db;
     cipher: FieldCipher;
     fileStore: FileStore;
+    seller: Seller;
   }
 }
 
@@ -79,6 +84,10 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.decorate('platformDb', deps.platformDb);
   app.decorate('cipher', new FieldCipher(deps.dataKey));
   app.decorate('fileStore', deps.fileStore);
+  app.decorate(
+    'seller',
+    deps.seller ?? { name: 'Attloc', address: 'Hyderabad', state: 'Telangana', gstin: null },
+  );
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
   registerErrorHandler(app);
@@ -115,6 +124,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(messageRoutes, { prefix: '/v1' });
   app.register(billingRoutes, { prefix: '/v1' });
   app.register(platformRoutes(authService), { prefix: '/v1' });
+  app.register(platformSchoolRoutes, { prefix: '/v1' });
   app.register(rolloverRoutes, { prefix: '/v1' });
 
   return app;

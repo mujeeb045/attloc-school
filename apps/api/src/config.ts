@@ -16,6 +16,12 @@ const envSchema = z
     /** Folder for uploaded files in development (production uses S3, WBS 1.5.1). */
     FILE_DIR: z.string().default('./.files'),
     DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),
+    /** Our business details printed on invoices to schools (FR-BIL-03). */
+    SELLER_NAME: z.string().default('Attloc'),
+    SELLER_ADDRESS: z.string().default(''),
+    SELLER_STATE: z.string().default('Telangana'),
+    /** Required in production before any invoice is issued (A-5). */
+    SELLER_GSTIN: z.string().default(''),
   })
   .refine((env) => env.DATA_KEY !== env.AUTH_SECRET, {
     message: 'DATA_KEY must differ from AUTH_SECRET',

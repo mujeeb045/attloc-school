@@ -239,6 +239,20 @@
       "when": 1797312414998,
       "tag": "0033_otp_confirm_change",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797312788032,
+      "tag": "0034_invoices",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797312788861,
+      "tag": "0035_invoices_grants",
+      "breakpoints": true
     }
   ]
 }

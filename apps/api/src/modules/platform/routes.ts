@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import {
   and,
@@ -12,7 +12,6 @@ import {
   or,
   plan,
   planPrice,
-  platformAdmin,
   type Tx,
 } from '@attloc/db';
 import { AppError, badRequest } from '../../errors.js';
@@ -20,6 +19,7 @@ import { caller } from '../auth/routes.js';
 import type { AuthService } from '../auth/service.js';
 import { todayIst } from '../fees/util.js';
 import { idParam, isoDate } from '../setup/common.js';
+import { platformGuards } from './guard.js';
 
 /*
  * Super Admin: Plans and offers (FR-BIL-07, CHG-15). Prices are dated rows, so a change
@@ -27,8 +27,6 @@ import { idParam, isoDate } from '../setup/common.js';
  * one-time code sent to the Super Admin's own mobile, and is written to the audit log.
  * Owners change; support staff can only look.
  */
-
-type PlatformRole = 'owner' | 'support';
 
 const addDays = (d: string, n: number) =>
   new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -88,28 +86,7 @@ export function platformRoutes(service: AuthService) {
   return async (app: FastifyInstance) => {
     const db = app.platformDb;
 
-    async function roleOf(req: FastifyRequest): Promise<PlatformRole | null> {
-      if (!req.session) return null;
-      const [a] = await db
-        .select({ role: platformAdmin.role })
-        .from(platformAdmin)
-        .where(eq(platformAdmin.userId, req.session.userId));
-      return a?.role ?? null;
-    }
-
-    const guard = (roles: PlatformRole[]) => async (req: FastifyRequest, reply: FastifyReply) => {
-      if (!req.session) {
-        return reply.code(401).send({ error: 'not_signed_in', message: 'Please sign in.' });
-      }
-      const role = await roleOf(req);
-      if (!role || !roles.includes(role)) {
-        return reply
-          .code(403)
-          .send({ error: 'forbidden', message: 'Only Attloc Super Admins can do this.' });
-      }
-    };
-    const view = { preHandler: guard(['owner', 'support']) };
-    const change = { preHandler: guard(['owner']) };
+    const { roleOf, view, change } = platformGuards(app);
 
     /** Check the code, then run the change and its audit row together. */
     async function confirmed<T>(

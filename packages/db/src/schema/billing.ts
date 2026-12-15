@@ -3,6 +3,7 @@ import {
   boolean,
   date,
   index,
+  jsonb,
   integer,
   pgEnum,
   pgTable,
@@ -135,4 +136,84 @@ export const schoolSubscription = pgTable(
     ...auditColumns(),
   },
   (t) => [index('school_subscription_school_idx').on(t.schoolId, t.endsOn), ...tenantPolicies()],
+).enableRLS();
+
+export const invoiceKind = pgEnum('invoice_kind', ['subscription', 'credits', 'credit_note']);
+export const invoiceStatus = pgEnum('invoice_status', ['issued', 'paid', 'cancelled']);
+
+/**
+ * Our tax invoices to schools (FR-BIL-03). GST 18%: CGST + SGST when the school is in our
+ * registered state, IGST otherwise. Seller details are copied in when issued, so an invoice
+ * never changes after the fact; a paid invoice is corrected only by a credit note.
+ */
+export const invoice = pgTable(
+  'invoice',
+  {
+    id: id(),
+    schoolId: uuid('school_id')
+      .notNull()
+      .references(() => school.id),
+    invoiceNo: text('invoice_no').notNull(),
+    kind: invoiceKind('kind').notNull(),
+    correctsInvoiceId: uuid('corrects_invoice_id'),
+    description: text('description').notNull(),
+    planCode: text('plan_code'),
+    periodFrom: date('period_from'),
+    periodTo: date('period_to'),
+    listPricePaise: paise('list_price_paise').notNull(),
+    offerId: uuid('offer_id'),
+    discountPaise: paise('discount_paise').notNull().default(0),
+    prorataCreditPaise: paise('prorata_credit_paise').notNull().default(0),
+    taxablePaise: paise('taxable_paise').notNull(),
+    cgstPaise: paise('cgst_paise').notNull().default(0),
+    sgstPaise: paise('sgst_paise').notNull().default(0),
+    igstPaise: paise('igst_paise').notNull().default(0),
+    totalPaise: paise('total_paise').notNull(),
+    seller: jsonb('seller').notNull(),
+    buyer: jsonb('buyer').notNull(),
+    placeOfSupply: text('place_of_supply'),
+    issuedOn: date('issued_on').notNull(),
+    dueOn: date('due_on').notNull(),
+    paidOn: date('paid_on'),
+    status: invoiceStatus('status').notNull().default('issued'),
+    ...auditColumns(),
+  },
+  (t) => [
+    uniqueIndex('invoice_no_key').on(t.invoiceNo),
+    index('invoice_school_idx').on(t.schoolId, t.issuedOn),
+    ...tenantPolicies(),
+  ],
+).enableRLS();
+
+/** Our invoice series per financial year (April to March). Platform table. */
+export const invoiceCounter = pgTable('invoice_counter', {
+  financialYear: text('financial_year').primaryKey(),
+  lastNo: integer('last_no').notNull().default(0),
+});
+
+export const billingPaymentStatus = pgEnum('billing_payment_status', [
+  'pending',
+  'paid',
+  'failed',
+  'refunded',
+]);
+
+/** Money a school paid us: online (FR-BIL-02, later) or recorded by a Super Admin. */
+export const billingPayment = pgTable(
+  'billing_payment',
+  {
+    id: id(),
+    schoolId: uuid('school_id')
+      .notNull()
+      .references(() => school.id),
+    invoiceId: uuid('invoice_id').notNull(),
+    mode: text('mode').notNull(),
+    reference: text('reference'),
+    gatewayPaymentId: text('gateway_payment_id'),
+    amountPaise: paise('amount_paise').notNull(),
+    paidOn: date('paid_on').notNull(),
+    status: billingPaymentStatus('status').notNull(),
+    ...auditColumns(),
+  },
+  (t) => [index('billing_payment_invoice_idx').on(t.invoiceId), ...tenantPolicies()],
 ).enableRLS();
