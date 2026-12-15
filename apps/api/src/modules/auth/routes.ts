@@ -155,6 +155,14 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
       return { signedOut: await service.signOutOthers(s.userId, s.sessionId) };
     });
 
+    /** The Android app sends its push token after sign-in and whenever it changes. */
+    app.put('/auth/push-token', async (req) => {
+      const s = requireSession(req);
+      const body = z.object({ token: z.string().min(10).max(4096).nullable() }).parse(req.body);
+      await service.setPushToken(s.sessionId, body.token);
+      return { saved: true };
+    });
+
     app.post('/auth/change-credential', async (req) => {
       const s = requireSession(req);
       const body = changeBody.parse(req.body);

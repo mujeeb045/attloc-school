@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, loadStored, saveSchool, saveToken, type Me } from './api';
+import { registerPush } from './push';
 
 interface Session {
   loading: boolean;
@@ -42,6 +43,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     refresh().finally(() => setLoading(false));
   }, [refresh]);
+
+  // Once signed in, save this phone's push token (and follow token changes).
+  const userId = me?.user.id;
+  useEffect(() => {
+    if (!userId) return;
+    let stop = () => undefined as void;
+    void registerPush().then((s) => (stop = s));
+    return () => stop();
+  }, [userId]);
 
   const value: Session = {
     loading,

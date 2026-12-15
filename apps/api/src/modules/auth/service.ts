@@ -6,6 +6,7 @@ import {
   gt,
   inArray,
   isNull,
+  ne,
   otpChallenge,
   platformAdmin,
   school,
@@ -409,6 +410,22 @@ export class AuthService {
       .update(deviceSession)
       .set({ revokedAt: this.now(), revokedReason: 'signed_out' })
       .where(and(eq(deviceSession.id, sessionId), isNull(deviceSession.revokedAt)));
+  }
+
+  /** The phone's push token (Firebase), saved on its session. One session per token. */
+  async setPushToken(sessionId: string, token: string | null): Promise<void> {
+    await this.db.transaction(async (tx) => {
+      if (token) {
+        await tx
+          .update(deviceSession)
+          .set({ pushToken: null })
+          .where(and(eq(deviceSession.pushToken, token), ne(deviceSession.id, sessionId)));
+      }
+      await tx
+        .update(deviceSession)
+        .set({ pushToken: token })
+        .where(eq(deviceSession.id, sessionId));
+    });
   }
 
   /** "Sign out other devices" (parent and staff settings). */

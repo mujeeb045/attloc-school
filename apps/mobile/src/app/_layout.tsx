@@ -1,8 +1,21 @@
-import { Stack } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { router, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { Platform } from 'react-native';
+import { screenFor } from '../lib/push';
 import { SessionProvider } from '../lib/session';
 
 export default function RootLayout() {
+  // Tapping a notification opens the screen it is about.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+      const link = r.notification.request.content.data?.link;
+      router.push(screenFor(typeof link === 'string' ? link : undefined) as never);
+    });
+    return () => sub.remove();
+  }, []);
   return (
     <SessionProvider>
       <StatusBar style="dark" />

@@ -16,6 +16,7 @@ export {
   gte,
   lt,
   lte,
+  ne,
 } from 'drizzle-orm';
 export { ensureLoginUser, type RuntimeRole } from './login-users.js';
 export { performRollover, runDueRollovers, undoRollover, UndoBlockedError } from './rollover.js';

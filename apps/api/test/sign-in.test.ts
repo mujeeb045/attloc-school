@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  deviceSession,
   and,
   auditLog,
   eq,
@@ -206,6 +207,32 @@ describe('returning users', () => {
       .from(auditLog)
       .where(and(eq(auditLog.actorUserId, userId), eq(auditLog.action, 'lockout')));
     expect(logged).toHaveLength(1);
+  });
+
+  it('saves the phone push token on its own session only', async () => {
+    const b = await post('/auth/sign-in', { mobile, secret: PIN, ...phone });
+    const token = b.json().token;
+    const put = (body: object, headers: Record<string, string>) =>
+      h.app.inject({ method: 'PUT', url: '/v1/auth/push-token', payload: body, headers });
+    expect((await put({ token: 'fcm-token-abc123' }, bearer(token))).json()).toEqual({
+      saved: true,
+    });
+    expect((await put({ token: 'x' }, bearer(token))).statusCode).toBe(400);
+    expect((await put({ token: 'fcm-token-abc123' }, {})).statusCode).toBe(401);
+    const rows = await h.platform
+      .select({ token: deviceSession.pushToken })
+      .from(deviceSession)
+      .where(eq(deviceSession.pushToken, 'fcm-token-abc123'));
+    expect(rows).toHaveLength(1);
+    // Signed in again on the same phone: the token moves to the new session.
+    const again = await post('/auth/sign-in', { mobile, secret: PIN, ...phone });
+    await put({ token: 'fcm-token-abc123' }, bearer(again.json().token));
+    const after = await h.platform
+      .select({ id: deviceSession.id })
+      .from(deviceSession)
+      .where(eq(deviceSession.pushToken, 'fcm-token-abc123'));
+    expect(after).toHaveLength(1);
+    await put({ token: null }, bearer(again.json().token));
   });
 
   it('signs other devices out on request, keeping this one', async () => {
