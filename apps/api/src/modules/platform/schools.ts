@@ -13,6 +13,7 @@ import {
 } from '@attloc/db';
 import { AppError, badRequest } from '../../errors.js';
 import { changePlan } from '../billing/invoices.js';
+import { cancelInvoice, issueCreditNote, restorePaidYear } from '@attloc/db';
 import { todayIst } from '../fees/util.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { platformGuards } from './guard.js';
@@ -144,6 +145,7 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
         .update(invoice)
         .set({ status: 'paid', paidOn: input.paidOn, updatedAt: new Date(), updatedBy: userId })
         .where(eq(invoice.id, inv.id));
+      await restorePaidYear(tx, inv.id, userId);
       await tx.insert(auditLog).values({
         schoolId: inv.schoolId,
         actorUserId: userId,
@@ -156,5 +158,92 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
       return p!;
     });
     return reply.code(201).send(row);
+  });
+
+  const correction = z.object({
+    reason: z.string().trim().min(3).max(300),
+    endPlan: z.boolean().default(false),
+  });
+  const audited = (
+    tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+    req: { ip: string; session?: { userId: string } | null },
+    schoolId: string | null,
+    action: 'cancel' | 'create' | 'update',
+    entity: string,
+    entityId: string,
+    changes: object,
+  ) =>
+    tx.insert(auditLog).values({
+      schoolId,
+      actorUserId: req.session!.userId,
+      action,
+      entity,
+      entityId,
+      changes,
+      ip: req.ip,
+    });
+
+  /** Unpaid invoice issued by mistake: cancel it (optionally ending its plan year). */
+  app.post('/platform/invoices/:id/cancel', change, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const input = correction.parse(req.body);
+    return db.transaction(async (tx) => {
+      const inv = await cancelInvoice(tx, {
+        invoiceId: id,
+        ...input,
+        today: todayIst(),
+        userId: req.session!.userId,
+      });
+      await audited(tx, req, inv.schoolId, 'cancel', 'invoice', id, {
+        invoiceNo: inv.invoiceNo,
+        ...input,
+      });
+      return { id, status: 'cancelled' };
+    });
+  });
+
+  /** Paid invoice: correct it with a full credit note (optionally ending its plan year). */
+  app.post('/platform/invoices/:id/credit-note', change, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const input = correction.parse(req.body);
+    const note = await db.transaction(async (tx) => {
+      const n = await issueCreditNote(tx, {
+        invoiceId: id,
+        ...input,
+        today: todayIst(),
+        userId: req.session!.userId,
+      });
+      await audited(tx, req, n.schoolId, 'create', 'credit_note', n.id, { corrects: id, ...input });
+      return n;
+    });
+    return reply.code(201).send(note);
+  });
+
+  /** Suspend a school (no one can sign in to it) or bring it back. Data is kept. */
+  app.post('/platform/schools/:id/status', change, async (req) => {
+    const { id } = idParam.parse(req.params);
+    const input = z
+      .object({
+        status: z.enum(['active', 'suspended']),
+        reason: z.string().trim().min(3).max(300),
+      })
+      .parse(req.body);
+    return db.transaction(async (tx) => {
+      const [s] = await tx.select().from(school).where(eq(school.id, id)).for('update');
+      if (!s) throw new AppError(404, 'not_found', 'School not found.');
+      if (!['active', 'suspended'].includes(s.status)) {
+        throw badRequest('This school is being deleted.');
+      }
+      if (s.status === input.status) throw badRequest(`The school is already ${input.status}.`);
+      await tx
+        .update(school)
+        .set({ status: input.status, updatedAt: new Date() })
+        .where(eq(school.id, id));
+      await audited(tx, req, id, 'update', 'school', id, {
+        status: input.status,
+        reason: input.reason,
+      });
+      return { id, status: input.status };
+    });
   });
 }

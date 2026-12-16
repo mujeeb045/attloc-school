@@ -9,6 +9,12 @@ const env = z
     QUEUE_DATABASE_URL: z.string().url(),
     /** Cross-school runtime role (attloc_platform) for scheduled school jobs. */
     PLATFORM_DATABASE_URL: z.string().url(),
+    /** Our business details on renewal invoices (same as the API's; FR-BIL-03). */
+    SELLER_NAME: z.string().default('Attloc'),
+    SELLER_ADDRESS: z.string().default(''),
+    SELLER_STATE: z.string().default('Telangana'),
+    /** Empty until Attloc is GST-registered: invoices then carry no GST. */
+    SELLER_GSTIN: z.string().trim().default(''),
   })
   .parse(process.env);
 
@@ -19,7 +25,12 @@ boss.on('error', (err) => log(`error ${err instanceof Error ? err.message : Stri
 
 await boss.start();
 const pool = createPool(env.PLATFORM_DATABASE_URL, 3);
-await registerQueues(boss, createDb(pool), log);
+await registerQueues(boss, createDb(pool), log, {
+  name: env.SELLER_NAME,
+  address: env.SELLER_ADDRESS,
+  state: env.SELLER_STATE,
+  gstin: env.SELLER_GSTIN || null,
+});
 log('started');
 
 async function shutdown(): Promise<void> {

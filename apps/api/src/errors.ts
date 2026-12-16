@@ -1,5 +1,6 @@
 import type { FastifyError, FastifyInstance } from 'fastify';
 import { ZodError } from 'zod';
+import { BillingError } from '@attloc/db';
 
 /** A mistake the person can fix; shown to them as is. */
 export class AppError extends Error {
@@ -51,7 +52,7 @@ const CONSTRAINT_MESSAGES: Record<string, string> = {
 
 export function registerErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err: FastifyError | Error, req, reply) => {
-    if (err instanceof AppError) {
+    if (err instanceof AppError || err instanceof BillingError) {
       return reply.code(err.statusCode).send({ error: err.code, message: err.message });
     }
     if (err instanceof ZodError) {

@@ -6,9 +6,12 @@ import {
   LogPushSender,
   purgeOldEnquiries,
   queueFeeReminders,
+  renewPlans,
   runDueRollovers,
+  suspendUnpaid,
   sendQueuedPush,
   type Db,
+  type Seller,
 } from '@attloc/db';
 
 /**
@@ -23,12 +26,14 @@ export const QUEUES = {
   push: 'messages.push',
   feeReminders: 'messages.fee-reminders',
   concerns: 'messages.concern-timers',
+  billing: 'billing.renewals',
 } as const;
 
 export async function registerQueues(
   boss: PgBoss,
   db: Db,
   log: (msg: string) => void,
+  seller: Seller,
 ): Promise<void> {
   await boss.createQueue(QUEUES.heartbeat);
   await boss.work(QUEUES.heartbeat, async () => {
@@ -53,6 +58,16 @@ export async function registerQueues(
     if (removed > 0) log(`old enquiries removed: ${removed}`);
   });
   await boss.schedule(QUEUES.enquiryPurge, '30 2 * * *', null, { tz: 'Asia/Kolkata' });
+
+  // Plans: unpaid years fall back to Free, then next year's invoices go out (FR-BIL-03).
+  await boss.createQueue(QUEUES.billing);
+  await boss.work(QUEUES.billing, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const suspended = await suspendUnpaid(db, today);
+    const renewed = await renewPlans(db, seller, today);
+    if (suspended + renewed > 0) log(`billing: ${suspended} suspended, ${renewed} renewed`);
+  });
+  await boss.schedule(QUEUES.billing, '0 1 * * *', null, { tz: 'Asia/Kolkata' });
 
   // Late fees on overdue dues, once a night after the rollover job (FR-FEE-04).
   await boss.createQueue(QUEUES.lateFees);
