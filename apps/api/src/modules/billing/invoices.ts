@@ -46,8 +46,20 @@ export function financialYear(date: string): string {
   return `${start}-${String((start + 1) % 100).padStart(2, '0')}`;
 }
 
-/** CGST + SGST inside our state, IGST across states; split so the parts add up exactly. */
-export function gstFor(taxablePaise: number, sellerState: string, buyerState: string | null) {
+/** Attloc charges GST only once it is registered: a GSTIN is set in the server settings. */
+export const gstRegistered = (seller: Seller) => !!seller.gstin?.trim();
+
+/**
+ * CGST + SGST inside our state, IGST across states; split so the parts add up exactly.
+ * Not registered (no GSTIN, under the ₹20 lakh threshold): no GST at all.
+ */
+export function gstFor(
+  taxablePaise: number,
+  sellerState: string,
+  buyerState: string | null,
+  registered = true,
+) {
+  if (!registered) return { cgst: 0, sgst: 0, igst: 0, total: taxablePaise };
   const tax = Math.round((taxablePaise * GST_PERCENT) / 100);
   const same = !buyerState || buyerState.trim().toLowerCase() === sellerState.trim().toLowerCase();
   if (!same) return { cgst: 0, sgst: 0, igst: tax, total: taxablePaise + tax };
@@ -202,7 +214,9 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
   }
 
   const taxable = Math.max(0, price.yearlyPricePaise - discount - prorata);
-  const gst = gstFor(taxable, seller.state, buyer.state);
+  // The rule in force on the day the invoice is issued; earlier invoices never change.
+  const registered = gstRegistered(seller);
+  const gst = gstFor(taxable, seller.state, buyer.state, registered);
   const endsOn = addDays(addYears(input.startsOn, 1), -1);
   const issuedOn = input.today;
   const [inv] = await tx
@@ -224,7 +238,12 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
       sgstPaise: gst.sgst,
       igstPaise: gst.igst,
       totalPaise: gst.total,
-      seller: { ...seller, sac: '998315' },
+      seller: {
+        ...seller,
+        gstin: registered ? seller.gstin!.trim() : null,
+        gstRegistered: registered,
+        sac: '998315',
+      },
       buyer: {
         name: buyer.name,
         address: [buyer.address, buyer.city, buyer.state, buyer.pincode].filter(Boolean).join(', '),

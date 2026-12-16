@@ -20,8 +20,15 @@ const envSchema = z
     SELLER_NAME: z.string().default('Attloc'),
     SELLER_ADDRESS: z.string().default(''),
     SELLER_STATE: z.string().default('Telangana'),
-    /** Required in production before any invoice is issued (A-5). */
-    SELLER_GSTIN: z.string().default(''),
+    /**
+     * Empty while Attloc is not registered under GST (turnover under ₹20 lakh): invoices then
+     * carry no GST. Once set, GST is added to invoices issued from then on.
+     */
+    SELLER_GSTIN: z
+      .string()
+      .trim()
+      .regex(/^$|^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/, 'SELLER_GSTIN is not a valid GSTIN')
+      .default(''),
   })
   .refine((env) => env.DATA_KEY !== env.AUTH_SECRET, {
     message: 'DATA_KEY must differ from AUTH_SECRET',
