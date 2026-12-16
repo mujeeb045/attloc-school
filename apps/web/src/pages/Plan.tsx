@@ -135,8 +135,7 @@ export function PlanPage() {
               {info.creditPacks.map((p) => (
                 <li key={p.id}>
                   {p.credits.toLocaleString('en-IN')} credits for {formatRupees(p.pricePaise)}
-                  {info.gstPercent > 0 && ` plus ${info.gstPercent}% GST`}, valid {p.validityMonths}{' '}
-                  months{' '}
+                  {info.gstPercent > 0 && ' including GST'}, valid {p.validityMonths} months{' '}
                   {isAdmin && (
                     <button className="link" onClick={() => void order(p.id)}>
                       Order
@@ -157,7 +156,7 @@ export function PlanPage() {
       )}
 
       <h2 style={{ marginTop: 24 }}>
-        Pro plans (yearly{info.gstPercent > 0 ? `, plus ${info.gstPercent}% GST` : ''})
+        Pro plans (yearly{info.gstPercent > 0 ? ', GST included' : ''})
       </h2>
       <ul>
         {PRO_FEATURES.map((f) => (

@@ -59,18 +59,25 @@ export const gstRegistered = (seller: Seller) => !!seller.gstin?.trim();
  * CGST + SGST inside our state, IGST across states; split so the parts add up exactly.
  * Not registered (no GSTIN, under the ₹20 lakh threshold): no GST at all.
  */
+/**
+ * GST on an amount. Attloc's prices INCLUDE GST (CHG-20): the school pays the price shown,
+ * and once Attloc is GST-registered the 18% is worked back out of it (taxable value =
+ * amount / 1.18), as CGST + SGST in our own state or IGST elsewhere. Not registered: the
+ * whole amount is the value and there is no GST.
+ */
 export function gstFor(
-  taxablePaise: number,
+  amountPaise: number,
   sellerState: string,
   buyerState: string | null,
   registered = true,
 ) {
-  if (!registered) return { cgst: 0, sgst: 0, igst: 0, total: taxablePaise };
-  const tax = Math.round((taxablePaise * GST_PERCENT) / 100);
+  if (!registered) return { taxable: amountPaise, cgst: 0, sgst: 0, igst: 0, total: amountPaise };
+  const taxable = Math.round((amountPaise * 100) / (100 + GST_PERCENT));
+  const tax = amountPaise - taxable;
   const same = !buyerState || buyerState.trim().toLowerCase() === sellerState.trim().toLowerCase();
-  if (!same) return { cgst: 0, sgst: 0, igst: tax, total: taxablePaise + tax };
+  if (!same) return { taxable, cgst: 0, sgst: 0, igst: tax, total: amountPaise };
   const cgst = Math.floor(tax / 2);
-  return { cgst, sgst: tax - cgst, igst: 0, total: taxablePaise + tax };
+  return { taxable, cgst, sgst: tax - cgst, igst: 0, total: amountPaise };
 }
 
 async function nextInvoiceNo(tx: Tx, issuedOn: string, prefix = 'ATL'): Promise<string> {
@@ -229,10 +236,10 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
       .where(eq(schoolSubscription.id, covering.sub.id));
   }
 
-  const taxable = Math.max(0, price.yearlyPricePaise - discount - prorata);
+  const payable = Math.max(0, price.yearlyPricePaise - discount - prorata);
   // The rule in force on the day the invoice is issued; earlier invoices never change.
   const registered = gstRegistered(seller);
-  const gst = gstFor(taxable, seller.state, buyer.state, registered);
+  const gst = gstFor(payable, seller.state, buyer.state, registered);
   const endsOn = addDays(addYears(input.startsOn, 1), -1);
   const issuedOn = input.today;
   const [inv] = await tx
@@ -249,7 +256,7 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
       offerId: best?.offer.id ?? null,
       discountPaise: discount,
       prorataCreditPaise: prorata,
-      taxablePaise: taxable,
+      taxablePaise: gst.taxable,
       cgstPaise: gst.cgst,
       sgstPaise: gst.sgst,
       igstPaise: gst.igst,
@@ -258,6 +265,7 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
         ...seller,
         gstin: registered ? seller.gstin!.trim() : null,
         gstRegistered: registered,
+        gstIncluded: true,
         sac: '998315',
       },
       buyer: {
@@ -412,7 +420,7 @@ export async function sellCreditPack(
       creditPackId: pack.id,
       description: `Attloc message credits: ${pack.credits.toLocaleString('en-IN')} credits, valid ${pack.validityMonths} months from payment`,
       listPricePaise: pack.pricePaise,
-      taxablePaise: pack.pricePaise,
+      taxablePaise: gst.taxable,
       cgstPaise: gst.cgst,
       sgstPaise: gst.sgst,
       igstPaise: gst.igst,
@@ -421,6 +429,7 @@ export async function sellCreditPack(
         ...seller,
         gstin: registered ? seller.gstin!.trim() : null,
         gstRegistered: registered,
+        gstIncluded: true,
         sac: '998315',
       },
       buyer: {
@@ -528,7 +537,10 @@ export async function issueCreditNote(tx: Tx, c: InvoiceCorrection) {
       planCode: inv.planCode,
       periodFrom: inv.periodFrom,
       periodTo: inv.periodTo,
-      listPricePaise: inv.taxablePaise,
+      // Invoices before CHG-20 added GST on top of the taxable value; later ones include it.
+      listPricePaise: (inv.seller as { gstIncluded?: boolean }).gstIncluded
+        ? inv.totalPaise
+        : inv.taxablePaise,
       taxablePaise: inv.taxablePaise,
       cgstPaise: inv.cgstPaise,
       sgstPaise: inv.sgstPaise,

@@ -36,7 +36,7 @@ export async function billingRoutes(app: FastifyInstance) {
         students: await countedStudents(tx, auth.schoolId),
         plans: await priceList(tx, today),
         offers: await openOffers(tx, today),
-        // Prices are before GST, which is added only once Attloc is GST-registered.
+        // Prices include GST (CHG-20); it is shown on invoices once Attloc is GST-registered.
         gstPercent: gstRegistered(app.seller) ? GST_PERCENT : 0,
         credits: await creditBalance(tx, auth.schoolId, today),
         creditPacks: await tx

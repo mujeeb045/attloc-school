@@ -25,6 +25,8 @@ export interface InvoiceData {
     sac: string;
     /** Missing on invoices issued before this switch existed: those carried GST. */
     gstRegistered?: boolean;
+    /** From CHG-20 the price includes GST; older invoices added it on top. */
+    gstIncluded?: boolean;
   };
   buyer: { name: string; address: string; gstin: string | null; state: string | null };
   placeOfSupply: string | null;
@@ -67,6 +69,7 @@ export function InvoiceView({ path, back }: { path: string; back: string }) {
   if (!inv) return <div className="card">{error || 'Loading…'}</div>;
   const rate = (p: number) => (p > 0 ? p : null);
   const withGst = inv.seller.gstRegistered ?? true;
+  const included = inv.seller.gstIncluded ?? false;
   return (
     <>
       <div className="card no-print">
@@ -128,11 +131,23 @@ export function InvoiceView({ path, back }: { path: string; back: string }) {
             {inv.discountPaise > 0 && amount('Less: offer', -inv.discountPaise)}
             {inv.prorataCreditPaise > 0 &&
               amount('Less: unused days of the earlier plan', -inv.prorataCreditPaise)}
-            {withGst && amount('Taxable value', inv.taxablePaise)}
-            {rate(inv.cgstPaise) !== null && amount('CGST 9%', inv.cgstPaise)}
-            {rate(inv.sgstPaise) !== null && amount('SGST 9%', inv.sgstPaise)}
-            {rate(inv.igstPaise) !== null && amount('IGST 18%', inv.igstPaise)}
-            {amount('Total', inv.totalPaise, true)}
+            {included ? (
+              <>
+                {amount('Total (GST included)', inv.totalPaise, true)}
+                {withGst && amount('Of which taxable value', inv.taxablePaise)}
+                {rate(inv.cgstPaise) !== null && amount('Of which CGST 9%', inv.cgstPaise)}
+                {rate(inv.sgstPaise) !== null && amount('Of which SGST 9%', inv.sgstPaise)}
+                {rate(inv.igstPaise) !== null && amount('Of which IGST 18%', inv.igstPaise)}
+              </>
+            ) : (
+              <>
+                {withGst && amount('Taxable value', inv.taxablePaise)}
+                {rate(inv.cgstPaise) !== null && amount('CGST 9%', inv.cgstPaise)}
+                {rate(inv.sgstPaise) !== null && amount('SGST 9%', inv.sgstPaise)}
+                {rate(inv.igstPaise) !== null && amount('IGST 18%', inv.igstPaise)}
+                {amount('Total', inv.totalPaise, true)}
+              </>
+            )}
           </tbody>
         </table>
         {!withGst && (
