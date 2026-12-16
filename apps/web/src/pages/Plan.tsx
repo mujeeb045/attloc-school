@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { formatRupees } from '@attloc/shared';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
 import { OnlineFeeSettings } from './OnlinePayments';
+import { openGatewayCheckout } from './PayOnline';
 import { invoiceStatus, type InvoiceData } from './Invoice';
 import { formatDate } from './Fees';
 
@@ -61,6 +62,48 @@ export function PlanPage() {
       .catch(() => undefined);
   };
   useEffect(load, []);
+  const navigate = useNavigate();
+  async function upgrade(code: string, name: string) {
+    if (!window.confirm(`Move the school to ${name}? The invoice is issued today.`)) return;
+    setError('');
+    try {
+      const r = await api<{ kind: string; renewsOn?: string }>('POST', '/v1/billing/upgrade', {
+        planCode: code,
+      });
+      setOrdered(
+        r.kind === 'invoiced'
+          ? `You are on ${name} from today. Your invoice is below.`
+          : `The school moves to ${name} when this year renews on ${formatDate(r.renewsOn!)}.`,
+      );
+      load();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+  async function payInvoice(id: string) {
+    setError('');
+    try {
+      const s = await api<{
+        paymentId: string;
+        totalPaise: number;
+        checkout: Record<string, string | number>;
+      }>('POST', `/v1/billing/invoices/${id}/pay`);
+      if (s.checkout.gateway === 'fake') {
+        navigate(`/settings/plan/pay/${s.paymentId}?amount=${s.totalPaise}`);
+        return;
+      }
+      openGatewayCheckout(s.checkout, s.totalPaise, async (p) => {
+        await api('POST', '/v1/billing/payments/confirm', {
+          paymentId: s.paymentId,
+          gatewayPaymentId: p.id,
+          signature: p.signature,
+        });
+        load();
+      });
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
   async function order(packId: string) {
     setError('');
     try {
@@ -155,6 +198,12 @@ export function PlanPage() {
           {error && <div className="error">{error}</div>}
         </>
       )}
+      {!current.isPro && ordered && (
+        <div className="notice" role="status">
+          {ordered}
+        </div>
+      )}
+      {!current.isPro && error && <div className="error">{error}</div>}
 
       <OnlineFeeSettings />
 
@@ -179,6 +228,7 @@ export function PlanPage() {
             <th>Students</th>
             <th>Price a year</th>
             <th>Message credits a month</th>
+            {isAdmin && <th />}
           </tr>
         </thead>
         <tbody>
@@ -204,14 +254,25 @@ export function PlanPage() {
                     )}
                   </td>
                   <td>{p.monthlyCredits}</td>
+                  {isAdmin && (
+                    <td>
+                      {(current.status !== 'active' || p.code !== current.code) && (
+                        <button className="link" onClick={() => void upgrade(p.code, p.name)}>
+                          {current.status === 'active' && p.studentLimit < current.studentLimit
+                            ? 'Move down at renewal'
+                            : `Choose ${p.name}`}
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
         </tbody>
       </table>
       <p className="hint">
-        Online upgrade with UPI or card is coming soon. Until then, call or WhatsApp Attloc to
-        upgrade and we will switch your school over the same day.
+        Choosing a plan starts it today and sends you the invoice, payable online within 15 days.
+        You can also pay by bank transfer and tell Attloc.
       </p>
       {invoices.length > 0 && (
         <>
@@ -224,6 +285,7 @@ export function PlanPage() {
                 <th>For</th>
                 <th style={{ textAlign: 'right' }}>Total</th>
                 <th>Status</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -236,6 +298,13 @@ export function PlanPage() {
                   <td>{i.description}</td>
                   <td style={{ textAlign: 'right' }}>{formatRupees(i.totalPaise)}</td>
                   <td>{invoiceStatus(i)}</td>
+                  <td>
+                    {i.status === 'issued' && i.kind !== 'credit_note' && (
+                      <button className="link" onClick={() => void payInvoice(i.id)}>
+                        Pay online
+                      </button>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>

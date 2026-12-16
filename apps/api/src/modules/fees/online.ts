@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   and,
   auditLog,
+  billingPayment,
   convenienceFee,
   currentPlan,
   desc,
@@ -24,6 +25,7 @@ import {
 import { authOf, requireRole } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
+import { settleBillingPayment } from '../billing/online.js';
 import { assertMine } from '../parent/routes.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { recordFeePayment } from './payments.js';
@@ -59,7 +61,11 @@ async function availability(app: FastifyInstance, tx: Tx, schoolId: string) {
       s,
     };
   }
-  if (!s.onlineOn || (app.gateway.name !== 'fake' && !s.gatewayAccountId)) {
+  if (
+    app.gateway.name === 'none' ||
+    !s.onlineOn ||
+    (app.gateway.name !== 'fake' && !s.gatewayAccountId)
+  ) {
     return { ok: false as const, reason: 'The school does not take fees online yet.', s };
   }
   return { ok: true as const, s };
@@ -377,8 +383,17 @@ export function registerOnlinePayments(app: FastifyInstance) {
             eq(paymentOrder.gatewayOrderId, event.orderId),
           ),
         );
-      if (!o) return reply.code(404).send({ error: 'not_found' });
-      await settle(app, o, event.paymentId);
+      if (o) {
+        await settle(app, o, event.paymentId);
+        return { ok: true };
+      }
+      // Not a fee payment: perhaps the school paying Attloc's invoice.
+      const [bp] = await app.platformDb
+        .select({ id: billingPayment.id })
+        .from(billingPayment)
+        .where(eq(billingPayment.gatewayOrderId, event.orderId));
+      if (!bp) return reply.code(404).send({ error: 'not_found' });
+      await settleBillingPayment(app.platformDb, bp.id, event.paymentId);
       return { ok: true };
     });
   });

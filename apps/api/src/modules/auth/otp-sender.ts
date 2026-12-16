@@ -1,3 +1,4 @@
+import type { SmsSender } from '@attloc/db';
 /**
  * Sends sign-in codes by SMS. The real sender (MSG91-type gateway on Attloc's own DLT
  * registration, CHG-05) arrives with WBS 1.5.4; until then codes are only logged in
@@ -19,5 +20,17 @@ export class MemoryOtpSender implements OtpSender {
   readonly sent = new Map<string, string>();
   async send(mobile: string, code: string): Promise<void> {
     this.sent.set(mobile, code);
+  }
+}
+
+/**
+ * Sign-in codes by SMS through MSG91 on Attloc's DLT registration (CHG-05): the DLT OTP
+ * template's flow id is SMS_TEMPLATES.attloc_otp, with the code as its first variable.
+ */
+export class SmsOtpSender implements OtpSender {
+  constructor(private readonly sms: SmsSender) {}
+  async send(mobile: string, code: string): Promise<void> {
+    const r = await this.sms.send({ mobile, template: 'attloc_otp', vars: [code] });
+    if (!r.ok) throw new Error(`OTP SMS failed: ${r.error}`);
   }
 }

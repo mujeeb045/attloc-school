@@ -15,6 +15,13 @@ const envSchema = z
     /** Separate key for encrypted fields (Aadhaar, health notes). Never reuse AUTH_SECRET. */
     /** Folder for uploaded files in development (production uses S3, WBS 1.5.1). */
     FILE_DIR: z.string().default('./.files'),
+    /** S3 bucket for files; when set, files go there instead of FILE_DIR. */
+    S3_BUCKET: z.string().default(''),
+    AWS_REGION: z.string().default('ap-south-1'),
+    /** OTP by SMS: "msg91" with MSG91_AUTH_KEY and an OTP template in SMS_TEMPLATES. */
+    OTP_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+    MSG91_AUTH_KEY: z.string().default(''),
+    SMS_TEMPLATES: z.string().default('{}'),
     DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),
     /** Our business details printed on invoices to schools (FR-BIL-03). */
     SELLER_NAME: z.string().default('Attloc'),

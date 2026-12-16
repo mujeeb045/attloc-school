@@ -22,10 +22,12 @@ import { authOf, requireRole } from '../../auth.js';
 import { inSchool } from '../../context.js';
 import { todayIst } from '../fees/util.js';
 import { GST_PERCENT, gstRegistered } from './invoices.js';
+import { registerBillingOnline } from './online.js';
 import { openOffers, priceList } from './plan.js';
 
 /** Settings > Plan and billing (WBS 1.4.7). */
 export async function billingRoutes(app: FastifyInstance) {
+  registerBillingOnline(app);
   app.get('/billing/plan', { preHandler: requireRole(['admin', 'accountant']) }, async (req) =>
     inSchool(app, req, async (tx) => {
       const auth = authOf(req);
