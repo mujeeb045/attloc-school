@@ -5,6 +5,7 @@ import { idParam } from '../setup/common.js';
 import { authOf, requireRole } from '../../auth.js';
 import { inSchool } from '../../context.js';
 import { todayIst } from '../fees/util.js';
+import { GST_PERCENT, gstRegistered } from './invoices.js';
 import { openOffers, priceList } from './plan.js';
 
 /** Settings > Plan and billing (WBS 1.4.7). */
@@ -19,6 +20,8 @@ export async function billingRoutes(app: FastifyInstance) {
         students: await countedStudents(tx, auth.schoolId),
         plans: await priceList(tx, today),
         offers: await openOffers(tx, today),
+        // Prices are before GST, which is added only once Attloc is GST-registered.
+        gstPercent: gstRegistered(app.seller) ? GST_PERCENT : 0,
       };
     }),
   );

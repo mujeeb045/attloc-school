@@ -22,6 +22,8 @@ const call = (who: object, method: string, url: string, payload?: object) =>
 beforeAll(async () => {
   pinToday(TODAY);
   h = await startHarness();
+  // GST-registered for these tests; the last test switches it off.
+  h.app.seller.gstin = '36ABCDE1234F1Z5';
   const [u] = await h.platform
     .insert(userAccount)
     .values({ mobile: `92${String(Date.now()).slice(-8)}`, displayName: 'Owner' })
@@ -48,6 +50,12 @@ describe('GST and invoice numbers (FR-BIL-03)', () => {
       total: 885000,
     });
     expect(gstFor(750000, 'Telangana', 'Karnataka').igst).toBe(135000);
+    expect(gstFor(750000, 'Telangana', 'Karnataka', false)).toEqual({
+      cgst: 0,
+      sgst: 0,
+      igst: 0,
+      total: 750000,
+    });
     expect(financialYear('2027-03-31')).toBe('2026-27');
     expect(financialYear('2027-04-01')).toBe('2027-28');
   });
@@ -132,5 +140,29 @@ describe('Super Admin changes a school plan', () => {
     ).toBe(403);
     const list = (await call(owner, 'GET', '/platform/schools')).json();
     expect(list.find((s: { id: string }) => s.id === other.schoolId).plan.code).toBe('pro_300');
+  });
+
+  it('charges no GST while Attloc has no GSTIN, without touching earlier invoices', async () => {
+    h.app.seller.gstin = null;
+    const [third] = (await seedSchool(h.platform, [['admin']])).members as [Auth];
+    await h.platform
+      .update(school)
+      .set({ state: 'Telangana' })
+      .where(eq(school.id, third.schoolId));
+    const res = await call(owner, 'POST', `/platform/schools/${third.schoolId}/plan`, {
+      planCode: 'pro_300',
+      startsOn: TODAY,
+      reason: 'New school',
+    });
+    expect(res.statusCode).toBe(201);
+    const inv = res.json().invoice;
+    expect(inv).toMatchObject({ cgstPaise: 0, sgstPaise: 0, igstPaise: 0 });
+    expect(inv.totalPaise).toBe(inv.taxablePaise);
+    expect(inv.seller).toMatchObject({ gstin: null, gstRegistered: false });
+
+    // The earlier invoice for the other school still shows its IGST.
+    const before = (await call(owner, 'GET', `/platform/schools/${other.schoolId}`)).json();
+    expect(before.invoices[0]).toMatchObject({ igstPaise: 135000 });
+    h.app.seller.gstin = '36ABCDE1234F1Z5';
   });
 });

@@ -15,6 +15,7 @@ interface PlanInfo {
     endsOn: string | null;
   };
   students: number;
+  gstPercent: number;
   plans: {
     code: string;
     name: string;
@@ -103,7 +104,9 @@ export function PlanPage() {
         </div>
       )}
 
-      <h2 style={{ marginTop: 24 }}>Pro plans (yearly, before GST)</h2>
+      <h2 style={{ marginTop: 24 }}>
+        Pro plans (yearly{info.gstPercent > 0 ? `, plus ${info.gstPercent}% GST` : ''})
+      </h2>
       <ul>
         {PRO_FEATURES.map((f) => (
           <li key={f}>{f}</li>
