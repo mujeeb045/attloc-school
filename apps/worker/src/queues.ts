@@ -4,6 +4,8 @@ import {
   closeResolvedConcerns,
   escalateConcerns,
   grantMonthlyBundles,
+  inviteLinksFrom,
+  queueInvites,
   providersFrom,
   queueFallbacks,
   sendQueuedPaid,
@@ -32,6 +34,7 @@ export const QUEUES = {
   concerns: 'messages.concern-timers',
   billing: 'billing.renewals',
   paid: 'messages.paid',
+  invites: 'messages.app-invites',
 } as const;
 
 export async function registerQueues(
@@ -109,6 +112,15 @@ export async function registerQueues(
     if (copies + sent > 0) log(`paid messages: ${copies} fallbacks queued, ${sent} handled`);
   });
   await boss.schedule(QUEUES.paid, '* * * * *', null, { tz: 'Asia/Kolkata' });
+
+  // App invitations and reminders to parents not on the app yet, mid-morning (FR-NOT-11).
+  await boss.createQueue(QUEUES.invites);
+  await boss.work(QUEUES.invites, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const n = await queueInvites(db, today, inviteLinksFrom(process.env));
+    if (n > 0) log(`app invitations queued: ${n}`);
+  });
+  await boss.schedule(QUEUES.invites, '0 10 * * *', null, { tz: 'Asia/Kolkata' });
 
   // Fee reminders once a morning, on the school's reminder days (FR-NOT-04).
   await boss.createQueue(QUEUES.feeReminders);

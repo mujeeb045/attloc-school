@@ -17,3 +17,4 @@ export * from './messaging.js';
 export * from './billing.js';
 export * from './privacy.js';
 export * from './credits.js';
+export * from './invites.js';

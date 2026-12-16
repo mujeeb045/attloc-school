@@ -433,6 +433,8 @@ interface Settings {
   feeRemindersOn: boolean;
   absenceEscalateWhatsapp: boolean;
   whatsappReceiptsOn: boolean;
+  appInvitesOn: boolean;
+  inviteOnAddStudent: boolean;
   feeReminders: {
     daysBefore: number;
     onDueDate: boolean;
@@ -522,6 +524,27 @@ function AlertSettings() {
         Send the receipt on WhatsApp to parents who have no app or have not seen it in 10 minutes
         (one credit each)
       </label>
+      <h2>App invitations</h2>
+      <label style={{ display: 'block' }}>
+        <input
+          type="checkbox"
+          checked={s.appInvitesOn}
+          onChange={(e) => setS({ ...s, appInvitesOn: e.target.checked })}
+        />{' '}
+        Invite parents who are not on the app yet (WhatsApp, up to 3 reminders, paid by Attloc on
+        every plan)
+      </label>
+      {s.appInvitesOn && (
+        <label style={{ display: 'block', marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={s.inviteOnAddStudent}
+            onChange={(e) => setS({ ...s, inviteOnAddStudent: e.target.checked })}
+          />{' '}
+          Send as soon as a parent is added (untick to hold them and send from{' '}
+          <Link to="/settings/invites">App invitations</Link>)
+        </label>
+      )}
       <h2>Fee reminders</h2>
       <label>
         <input

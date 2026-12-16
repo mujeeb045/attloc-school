@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { registerConcerns } from './concerns.js';
+import { registerInvites } from './invites.js';
 import { registerNotices } from './notices.js';
 import { registerMessageSettings } from './settings.js';
 
@@ -8,4 +9,5 @@ export async function messageRoutes(app: FastifyInstance): Promise<void> {
   registerNotices(app);
   registerMessageSettings(app);
   registerConcerns(app);
+  registerInvites(app);
 }

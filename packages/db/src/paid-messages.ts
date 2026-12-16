@@ -110,8 +110,11 @@ async function sendOne(
   m: Paid,
   ctx: { pro: boolean; schoolName: string; today: string },
 ) {
+  // App invitations are Attloc's own messages: every plan, no credits, sent before the
+  // parent has signed in (so before any in-app consent); the stop link opts them out.
+  const attlocPays = m.paidBy === 'attloc';
   // Free plan: no WhatsApp, SMS or email (CHG-05); OTP goes through the login service.
-  if (!ctx.pro) return skip(db, m.id, 'not_pro');
+  if (!ctx.pro && !attlocPays) return skip(db, m.id, 'not_pro');
 
   // Who it goes to: a parent's number on their record, or a staff member's login number.
   let mobile: string | null = null;
@@ -139,10 +142,10 @@ async function sendOne(
   const channel = m.channel as 'whatsapp' | 'sms';
   if (!mobile) return skip(db, m.id, 'no_mobile');
   // Parents choose WhatsApp and SMS for themselves (DPDP consent, privacy page).
-  if (m.guardianId && !(await hasConsent(db, m.guardianId, m.studentId, channel))) {
+  if (!attlocPays && m.guardianId && !(await hasConsent(db, m.guardianId, m.studentId, channel))) {
     return skip(db, m.id, 'opted_out');
   }
-  const cost = CREDIT_COST[channel];
+  const cost = attlocPays ? 0 : CREDIT_COST[channel];
   const paid = await db.transaction(async (tx) => {
     const ok = await useCredits(tx, m.schoolId, cost, ctx.today, m.id);
     if (ok) await tx.update(message).set({ credits: cost }).where(eq(message.id, m.id));
