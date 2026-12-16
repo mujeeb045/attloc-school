@@ -41,14 +41,18 @@ declare global {
 }
 
 /** Razorpay's own checkout, loaded only when the live gateway is on. */
-function openRazorpay(s: Started, onPaid: (p: { id: string; signature: string }) => void) {
+export function openGatewayCheckout(
+  checkout: Record<string, string | number>,
+  totalPaise: number,
+  onPaid: (p: { id: string; signature: string }) => void,
+) {
   const run = () =>
     new window.Razorpay!({
-      key: s.checkout.key,
-      order_id: s.checkout.orderId,
-      amount: s.totalPaise,
+      key: checkout.key,
+      order_id: checkout.orderId,
+      amount: totalPaise,
       currency: 'INR',
-      name: 'School fees',
+      name: 'Attloc',
       handler: (r: { razorpay_payment_id: string; razorpay_signature: string }) =>
         onPaid({ id: r.razorpay_payment_id, signature: r.razorpay_signature }),
     }).open();
@@ -95,7 +99,7 @@ export function PayOnline({ studentId }: { studentId: string }) {
         navigate(`/pay/test/${s.orderId}?amount=${s.totalPaise}`);
         return;
       }
-      openRazorpay(s, async (p) => {
+      openGatewayCheckout(s.checkout, s.totalPaise, async (p) => {
         const r = await api<{ receiptId: string | null }>('POST', '/v1/parent/payments/confirm', {
           orderId: s.orderId,
           gatewayPaymentId: p.id,
@@ -154,7 +158,7 @@ export function PayOnline({ studentId }: { studentId: string }) {
 }
 
 /** The test gateway's checkout (no real money), used until the live gateway is set up. */
-export function TestCheckout() {
+export function TestCheckout({ school = false }: { school?: boolean }) {
   const { orderId } = useParams();
   const [q] = useSearchParams();
   const navigate = useNavigate();
@@ -162,12 +166,21 @@ export function TestCheckout() {
   async function go(outcome: 'pay' | 'fail') {
     setError('');
     try {
+      if (outcome === 'fail' && school) return navigate('/settings/plan');
       const r = await api<{ paymentId?: string; signature?: string }>(
         'POST',
-        `/v1/parent/test-gateway/${orderId}`,
-        { outcome },
+        school ? `/v1/billing/test-gateway/${orderId}` : `/v1/parent/test-gateway/${orderId}`,
+        school ? undefined : { outcome },
       );
       if (outcome === 'fail') return navigate(-1);
+      if (school) {
+        const done = await api<{ invoiceId: string }>('POST', '/v1/billing/payments/confirm', {
+          paymentId: orderId,
+          gatewayPaymentId: r.paymentId,
+          signature: r.signature,
+        });
+        return navigate(`/settings/plan/invoices/${done.invoiceId}`);
+      }
       const done = await api<{ receiptId: string | null; error: string | null }>(
         'POST',
         '/v1/parent/payments/confirm',

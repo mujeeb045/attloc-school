@@ -211,11 +211,17 @@ export const billingPayment = pgTable(
     invoiceId: uuid('invoice_id').notNull(),
     mode: text('mode').notNull(),
     reference: text('reference'),
+    /** Online: the gateway order made when the school tapped Pay (status 'pending' until paid). */
+    gatewayOrderId: text('gateway_order_id'),
     gatewayPaymentId: text('gateway_payment_id'),
     amountPaise: paise('amount_paise').notNull(),
     paidOn: date('paid_on').notNull(),
     status: billingPaymentStatus('status').notNull(),
     ...auditColumns(),
   },
-  (t) => [index('billing_payment_invoice_idx').on(t.invoiceId), ...tenantPolicies()],
+  (t) => [
+    index('billing_payment_invoice_idx').on(t.invoiceId),
+    uniqueIndex('billing_payment_gateway_order_key').on(t.gatewayOrderId),
+    ...tenantPolicies(),
+  ],
 ).enableRLS();

@@ -69,7 +69,7 @@ export function InvoiceView({ path, back }: { path: string; back: string }) {
   if (!inv) return <div className="card">{error || 'Loading…'}</div>;
   const rate = (p: number) => (p > 0 ? p : null);
   const withGst = inv.seller.gstRegistered ?? true;
-  const included = inv.seller.gstIncluded ?? false;
+  const included = withGst && (inv.seller.gstIncluded ?? false);
   return (
     <>
       <div className="card no-print">

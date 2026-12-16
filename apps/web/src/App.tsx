@@ -421,6 +421,16 @@ export function App() {
       )}
       {canSeeStaff && (
         <Route
+          path="/settings/plan/pay/:orderId"
+          element={
+            <Shell>
+              <TestCheckout school />
+            </Shell>
+          }
+        />
+      )}
+      {canSeeStaff && (
+        <Route
           path="/settings/invites"
           element={
             <Shell>
