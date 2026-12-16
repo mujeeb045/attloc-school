@@ -23,7 +23,7 @@ let h: Harness;
 let admin: Auth;
 let accountant: Auth;
 let mother: Auth;
-const kids: Record<string, string> = {};
+const kids = {} as Record<'Isha' | 'Kabir' | 'Dev', string>;
 let motherMobile = '';
 let otherMobile = '';
 
