@@ -1,6 +1,7 @@
+import { createHash } from 'node:crypto';
 import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { sql, type Db } from '@attloc/db';
+import { gatewayFrom, sql, type Db, type PaymentGateway } from '@attloc/db';
 import type { Authenticate } from './auth.js';
 import { FieldCipher } from './crypto.js';
 import type { FileStore } from './files.js';
@@ -44,6 +45,8 @@ export interface AppDeps {
   now?: () => Date;
   /** Our business details for invoices to schools. */
   seller?: Seller;
+  /** Payment gateway; default from server settings (the test gateway until Razorpay keys). */
+  gateway?: PaymentGateway;
   logLevel?: string;
 }
 
@@ -54,6 +57,7 @@ declare module 'fastify' {
     cipher: FieldCipher;
     fileStore: FileStore;
     seller: Seller;
+    gateway: PaymentGateway;
   }
 }
 
@@ -89,6 +93,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.decorate(
     'seller',
     deps.seller ?? { name: 'Attloc', address: 'Hyderabad', state: 'Telangana', gstin: null },
+  );
+  app.decorate(
+    'gateway',
+    deps.gateway ??
+      gatewayFrom(
+        process.env,
+        createHash('sha256').update(`fake-gateway:${deps.authSecret}`).digest('hex'),
+      ),
   );
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);

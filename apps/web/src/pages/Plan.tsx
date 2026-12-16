@@ -3,6 +3,7 @@ import { formatRupees } from '@attloc/shared';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
+import { OnlineFeeSettings } from './OnlinePayments';
 import { invoiceStatus, type InvoiceData } from './Invoice';
 import { formatDate } from './Fees';
 
@@ -154,6 +155,8 @@ export function PlanPage() {
           {error && <div className="error">{error}</div>}
         </>
       )}
+
+      <OnlineFeeSettings />
 
       <h2 style={{ marginTop: 24 }}>
         Pro plans (yearly{info.gstPercent > 0 ? ', GST included' : ''})

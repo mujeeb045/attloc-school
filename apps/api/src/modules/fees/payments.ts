@@ -279,6 +279,115 @@ export async function receiptView(tx: Tx, receiptId: string) {
   };
 }
 
+/**
+ * Record a fee payment: split it over the dues (oldest first unless given), issue the
+ * receipt, post the ledger and queue the parents' confirmation. Used by the office and by
+ * confirmed online payments. The caller holds the school's transaction and audits it.
+ */
+export async function recordFeePayment(
+  tx: Tx,
+  input: {
+    schoolId: string;
+    userId: string;
+    studentId: string;
+    amountPaise: number;
+    mode: 'cash' | 'cheque' | 'upi' | 'bank_transfer' | 'online';
+    paidOn: string;
+    reference?: string | null;
+    note?: string | null;
+    allocations?: { studentDueId: string; amountPaise: number }[];
+    convenienceFeePaise?: number;
+    paymentOrderId?: string | null;
+  },
+) {
+  const { schoolId, userId, paidOn } = input;
+  const year = await currentYear(tx);
+  const dues = await lockDues(tx, input.studentId);
+  const total = dues.reduce((s, d) => s + outstanding(d), 0);
+  if (total === 0) throw badRequest('This student has nothing to pay.');
+
+  // Decide how the money is split across dues.
+  let split: { due: Due; amountPaise: number }[];
+  if (input.allocations?.length) {
+    split = input.allocations.map((a) => {
+      const due = dues.find((d) => d.id === a.studentDueId);
+      if (!due) throw badRequest('A chosen due is already paid or not this student’s.');
+      if (a.amountPaise > outstanding(due)) {
+        throw badRequest(`${due.label}: only ${formatRupees(outstanding(due))} is left to pay.`);
+      }
+      return { due, amountPaise: a.amountPaise };
+    });
+    const sum = split.reduce((s, a) => s + a.amountPaise, 0);
+    if (sum !== input.amountPaise) {
+      throw badRequest('The amounts for each due must add up to the amount received.');
+    }
+  } else {
+    if (input.amountPaise > total) {
+      throw badRequest(`That is more than the ${formatRupees(total)} this student owes.`);
+    }
+    let left = input.amountPaise;
+    split = [];
+    for (const due of dues) {
+      if (left === 0) break;
+      const take = Math.min(left, outstanding(due));
+      if (take > 0) split.push({ due, amountPaise: take });
+      left -= take;
+    }
+  }
+  const who = { createdBy: userId, updatedBy: userId };
+  const [pay] = await tx
+    .insert(payment)
+    .values({
+      schoolId,
+      studentId: input.studentId,
+      mode: input.mode,
+      amountPaise: input.amountPaise,
+      convenienceFeePaise: input.convenienceFeePaise ?? 0,
+      paidOn,
+      reference: input.reference ?? null,
+      note: input.note ?? null,
+      paymentOrderId: input.paymentOrderId ?? null,
+      ...who,
+    })
+    .returning();
+  for (const a of split) {
+    await tx.insert(paymentAllocation).values({
+      schoolId,
+      paymentId: pay!.id,
+      studentDueId: a.due.id,
+      amountPaise: a.amountPaise,
+      ...who,
+    });
+    await setDue(tx, a.due, { paidPaise: a.due.paidPaise + a.amountPaise });
+  }
+  const no = await nextReceiptNo(tx, schoolId, year.id);
+  const [rec] = await tx
+    .insert(receipt)
+    .values({
+      schoolId,
+      academicYearId: year.id,
+      receiptNo: no,
+      displayNo: `${year.label}/${String(no).padStart(6, '0')}`,
+      paymentId: pay!.id,
+      ...who,
+    })
+    .returning();
+  await postLedger(tx, {
+    schoolId,
+    studentId: input.studentId,
+    academicYearId: year.id,
+    entryType: 'payment',
+    creditPaise: input.amountPaise,
+    sourceTable: 'payment',
+    sourceId: pay!.id,
+    narration: `Payment, ${input.mode.replace('_', ' ')}, receipt ${rec!.displayNo}`,
+    postedOn: paidOn,
+    postedBy: userId,
+  });
+  await queuePaymentConfirmation(tx, schoolId, pay!.id, rec!.displayNo, rec!.id);
+  return { paymentId: pay!.id, receiptId: rec!.id, receiptNo: rec!.displayNo };
+}
+
 export function registerPayments(app: FastifyInstance) {
   app.get('/students/:id/fees', { preHandler: OFFICE }, async (req) => {
     const { id } = idParam.parse(req.params);
@@ -292,96 +401,13 @@ export function registerPayments(app: FastifyInstance) {
       const today = todayIst();
       const paidOn = input.paidOn ?? today;
       if (paidOn > today) throw badRequest('The payment date cannot be in the future.');
-      const year = await currentYear(tx);
-      const dues = await lockDues(tx, input.studentId);
-      const total = dues.reduce((s, d) => s + outstanding(d), 0);
-      if (total === 0) throw badRequest('This student has nothing to pay.');
-
-      // Decide how the money is split across dues.
-      let split: { due: Due; amountPaise: number }[];
-      if (input.allocations?.length) {
-        split = input.allocations.map((a) => {
-          const due = dues.find((d) => d.id === a.studentDueId);
-          if (!due) throw badRequest('A chosen due is already paid or not this student’s.');
-          if (a.amountPaise > outstanding(due)) {
-            throw badRequest(
-              `${due.label}: only ${formatRupees(outstanding(due))} is left to pay.`,
-            );
-          }
-          return { due, amountPaise: a.amountPaise };
-        });
-        const sum = split.reduce((s, a) => s + a.amountPaise, 0);
-        if (sum !== input.amountPaise) {
-          throw badRequest('The amounts for each due must add up to the amount received.');
-        }
-      } else {
-        if (input.amountPaise > total) {
-          throw badRequest(`That is more than the ${formatRupees(total)} this student owes.`);
-        }
-        let left = input.amountPaise;
-        split = [];
-        for (const due of dues) {
-          if (left === 0) break;
-          const take = Math.min(left, outstanding(due));
-          if (take > 0) split.push({ due, amountPaise: take });
-          left -= take;
-        }
-      }
-
-      const [pay] = await tx
-        .insert(payment)
-        .values({
-          schoolId,
-          studentId: input.studentId,
-          mode: input.mode,
-          amountPaise: input.amountPaise,
-          paidOn,
-          reference: input.reference ?? null,
-          note: input.note ?? null,
-          ...stamp(req, 'create'),
-        })
-        .returning();
-      for (const a of split) {
-        await tx.insert(paymentAllocation).values({
-          schoolId,
-          paymentId: pay!.id,
-          studentDueId: a.due.id,
-          amountPaise: a.amountPaise,
-          ...stamp(req, 'create'),
-        });
-        await setDue(tx, a.due, { paidPaise: a.due.paidPaise + a.amountPaise });
-      }
-      const no = await nextReceiptNo(tx, schoolId, year.id);
-      const [rec] = await tx
-        .insert(receipt)
-        .values({
-          schoolId,
-          academicYearId: year.id,
-          receiptNo: no,
-          displayNo: `${year.label}/${String(no).padStart(6, '0')}`,
-          paymentId: pay!.id,
-          ...stamp(req, 'create'),
-        })
-        .returning();
-      await postLedger(tx, {
-        schoolId,
-        studentId: input.studentId,
-        academicYearId: year.id,
-        entryType: 'payment',
-        creditPaise: input.amountPaise,
-        sourceTable: 'payment',
-        sourceId: pay!.id,
-        narration: `Payment, ${input.mode.replace('_', ' ')}, receipt ${rec!.displayNo}`,
-        postedOn: paidOn,
-        postedBy: userId,
-      });
-      await audit(tx, req, 'create', 'payment', pay!.id, {
+      const r = await recordFeePayment(tx, { ...input, schoolId, userId, paidOn });
+      await audit(tx, req, 'create', 'payment', r.paymentId, {
         amountPaise: input.amountPaise,
         mode: input.mode,
-        receipt: rec!.displayNo,
+        receipt: r.receiptNo,
       });
-      await queuePaymentConfirmation(tx, schoolId, pay!.id, rec!.displayNo, rec!.id);
-      return { paymentId: pay!.id, receiptId: rec!.id, receiptNo: rec!.displayNo };
+      return r;
     });
     return reply.code(201).send(result);
   });

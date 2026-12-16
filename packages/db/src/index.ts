@@ -62,3 +62,4 @@ export {
 export * from './providers.js';
 export * from './paid-messages.js';
 export * from './invites.js';
+export * from './gateway.js';

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatRupees, parseRupees } from '@attloc/shared';
-import { api, errorText } from '../api';
+import { api, errorText, tabFromUrl } from '../api';
+import { OnlinePaymentsCheck } from './OnlinePayments';
 
 /* Collecting fees (FR-FEE-04 to 09): student fees, record a payment, receipts, reports. */
 
@@ -940,7 +941,9 @@ const plain = (p: number) => (p / 100).toFixed(2);
 
 /** Fees home: collection and dues reports (FR-FEE-09). */
 export function FeesHome() {
-  const [tab, setTab] = useState<'collection' | 'dues'>('collection');
+  const [tab, setTab] = useState(() =>
+    tabFromUrl(['collection', 'dues', 'online'] as const, 'collection'),
+  );
   return (
     <>
       <div className="card">
@@ -963,9 +966,14 @@ export function FeesHome() {
           <button className={tab === 'dues' ? 'active' : ''} onClick={() => setTab('dues')}>
             Dues and defaulters
           </button>
+          <button className={tab === 'online' ? 'active' : ''} onClick={() => setTab('online')}>
+            Online payments check
+          </button>
         </nav>
       </div>
-      {tab === 'collection' ? <CollectionReport /> : <DuesReportView />}
+      {tab === 'collection' && <CollectionReport />}
+      {tab === 'dues' && <DuesReportView />}
+      {tab === 'online' && <OnlinePaymentsCheck />}
     </>
   );
 }

@@ -6,6 +6,7 @@ import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Atte
 import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
 import { PlanPage } from './pages/Plan';
+import { TestCheckout } from './pages/PayOnline';
 import { InvitesPage, StopInvites } from './pages/Invites';
 import { OfficeDashboard } from './pages/Dashboard';
 import { PlatformPlans } from './pages/PlatformPlans';
@@ -187,6 +188,7 @@ export function App() {
         <Route path="/children/:id/attendance" element={page(<ChildAttendance />)} />
         <Route path="/children/:id/fees" element={page(<ChildFees />)} />
         <Route path="/children/:id/leave" element={page(<ChildLeave />)} />
+        <Route path="/pay/test/:orderId" element={page(<TestCheckout />)} />
         <Route
           path="/receipts/:id"
           element={page(<Receipt path="/v1/parent/receipts" asParent />)}

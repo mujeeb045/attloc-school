@@ -53,7 +53,7 @@ async function myChildIds(tx: Tx, auth: Auth): Promise<string[]> {
   return rows.map((r) => r.id);
 }
 
-async function assertMine(tx: Tx, auth: Auth, studentId: string) {
+export async function assertMine(tx: Tx, auth: Auth, studentId: string) {
   await assertConsent(tx, auth);
   if (!(await myChildIds(tx, auth)).includes(studentId)) {
     throw new AppError(404, 'not_found', 'Child not found.');
