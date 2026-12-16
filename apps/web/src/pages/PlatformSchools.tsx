@@ -78,6 +78,7 @@ interface Detail {
     city: string | null;
     state: string | null;
     phone: string | null;
+    status: string;
   };
   plan: Plan;
   students: number;
@@ -140,6 +141,18 @@ export function PlatformSchool() {
     }
   }
 
+  async function post(path: string, body: object, done: string) {
+    setError('');
+    setMsg('');
+    try {
+      await api('POST', path, body);
+      setMsg(done);
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+
   async function recordPayment(invoiceId: string) {
     setError('');
     try {
@@ -162,6 +175,16 @@ export function PlatformSchool() {
         <p>
           {planText(d.plan)} · {d.students} of {d.plan.studentLimit} students
         </p>
+        <SchoolStatus
+          status={d.school.status}
+          onSave={(status, reason) =>
+            post(
+              `/v1/platform/schools/${id}/status`,
+              { status, reason },
+              status === 'suspended' ? 'School suspended.' : 'School restored.',
+            )
+          }
+        />
         <h2>Change plan</h2>
         <p className="hint">
           Moving up starts a new year from the date and credits the unused days of the paid plan.
@@ -276,6 +299,18 @@ export function PlatformSchool() {
                         <button onClick={() => void recordPayment(i.id)}>Save payment</button>
                       </details>
                     )}
+                    {i.kind !== 'credit_note' && i.status !== 'cancelled' && (
+                      <Correction
+                        paid={i.status === 'paid'}
+                        onSave={(reason, endPlan) =>
+                          post(
+                            `/v1/platform/invoices/${i.id}/${i.status === 'paid' ? 'credit-note' : 'cancel'}`,
+                            { reason, endPlan },
+                            i.status === 'paid' ? 'Credit note issued.' : 'Invoice cancelled.',
+                          )
+                        }
+                      />
+                    )}
                   </td>
                 </tr>
               ))}
@@ -298,7 +333,9 @@ export function PlatformSchool() {
               <tr key={s.id}>
                 <td>
                   {s.planCode}
-                  {s.status === 'trial' ? ' (trial)' : ''}
+                  {s.status !== 'active'
+                    ? ` (${s.status === 'suspended' ? 'unpaid, on Free' : s.status})`
+                    : ''}
                   {s.pendingPlanCode ? `, then ${s.pendingPlanCode} at renewal` : ''}
                 </td>
                 <td>{formatDate(s.startsOn)}</td>
@@ -313,5 +350,70 @@ export function PlatformSchool() {
         </table>
       </div>
     </>
+  );
+}
+
+/** Cancel an unpaid invoice, or issue a credit note for a paid one. */
+function Correction({
+  paid,
+  onSave,
+}: {
+  paid: boolean;
+  onSave: (reason: string, endPlan: boolean) => Promise<void>;
+}) {
+  const [reason, setReason] = useState('');
+  const [endPlan, setEndPlan] = useState(false);
+  return (
+    <details>
+      <summary>{paid ? 'Credit note' : 'Cancel invoice'}</summary>
+      <div className="field">
+        <label>Reason</label>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+      <label className="check">
+        <input type="checkbox" checked={endPlan} onChange={(e) => setEndPlan(e.target.checked)} />
+        Also end the plan year it was for
+      </label>
+      <button
+        className="secondary"
+        disabled={reason.trim().length < 3}
+        onClick={() => void onSave(reason, endPlan)}
+      >
+        {paid ? 'Issue credit note for the full amount' : 'Cancel this invoice'}
+      </button>
+    </details>
+  );
+}
+
+/** Suspend (no one can sign in; data kept) or restore a school. */
+function SchoolStatus({
+  status,
+  onSave,
+}: {
+  status: string;
+  onSave: (status: 'active' | 'suspended', reason: string) => Promise<void>;
+}) {
+  const [reason, setReason] = useState('');
+  const next = status === 'suspended' ? 'active' : 'suspended';
+  if (status !== 'active' && status !== 'suspended') {
+    return <div className="error">This school is being deleted ({status}).</div>;
+  }
+  return (
+    <details>
+      <summary>
+        {status === 'suspended' ? 'Suspended: no one can sign in. Restore…' : 'Suspend school…'}
+      </summary>
+      <div className="field">
+        <label>Reason</label>
+        <input value={reason} onChange={(e) => setReason(e.target.value)} />
+      </div>
+      <button
+        className="secondary"
+        disabled={reason.trim().length < 3}
+        onClick={() => void onSave(next, reason).then(() => setReason(''))}
+      >
+        {next === 'suspended' ? 'Suspend' : 'Restore'}
+      </button>
+    </details>
   );
 }

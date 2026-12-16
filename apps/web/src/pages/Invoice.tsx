@@ -6,6 +6,7 @@ import { formatDate } from './Fees';
 
 export interface InvoiceData {
   id: string;
+  kind: 'subscription' | 'credits' | 'credit_note';
   invoiceNo: string;
   description: string;
   listPricePaise: number;
@@ -34,13 +35,15 @@ export interface InvoiceData {
 }
 
 export const invoiceStatus = (i: InvoiceData, today = new Date().toISOString().slice(0, 10)) =>
-  i.status === 'paid'
-    ? `Paid ${formatDate(i.paidOn!)}`
-    : i.status === 'cancelled'
-      ? 'Cancelled'
-      : i.dueOn < today
-        ? `Overdue since ${formatDate(i.dueOn)}`
-        : `Due ${formatDate(i.dueOn)}`;
+  i.kind === 'credit_note'
+    ? `Credit note ${formatDate(i.issuedOn)}`
+    : i.status === 'paid'
+      ? `Paid ${formatDate(i.paidOn!)}`
+      : i.status === 'cancelled'
+        ? 'Cancelled'
+        : i.dueOn < today
+          ? `Overdue since ${formatDate(i.dueOn)}`
+          : `Due ${formatDate(i.dueOn)}`;
 
 const amount = (label: string, paise: number, strong = false) => (
   <tr>
@@ -86,7 +89,9 @@ export function InvoiceView({ path, back }: { path: string; back: string }) {
             </div>
           </div>
           <div style={{ textAlign: 'right' }}>
-            <strong>{withGst ? 'Tax invoice' : 'Invoice'}</strong>
+            <strong>
+              {inv.kind === 'credit_note' ? 'Credit note' : withGst ? 'Tax invoice' : 'Invoice'}
+            </strong>
             <div>No. {inv.invoiceNo}</div>
             <div>{formatDate(inv.issuedOn)}</div>
           </div>
