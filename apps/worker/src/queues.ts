@@ -3,6 +3,12 @@ import {
   applyLateFees,
   closeResolvedConcerns,
   escalateConcerns,
+  grantMonthlyBundles,
+  inviteLinksFrom,
+  queueInvites,
+  providersFrom,
+  queueFallbacks,
+  sendQueuedPaid,
   LogPushSender,
   purgeOldEnquiries,
   queueFeeReminders,
@@ -27,6 +33,8 @@ export const QUEUES = {
   feeReminders: 'messages.fee-reminders',
   concerns: 'messages.concern-timers',
   billing: 'billing.renewals',
+  paid: 'messages.paid',
+  invites: 'messages.app-invites',
 } as const;
 
 export async function registerQueues(
@@ -65,7 +73,11 @@ export async function registerQueues(
     const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
     const suspended = await suspendUnpaid(db, today);
     const renewed = await renewPlans(db, seller, today);
-    if (suspended + renewed > 0) log(`billing: ${suspended} suspended, ${renewed} renewed`);
+    // Each Pro school's message credits for the month (FR-NOT-07), once a month.
+    const bundles = await grantMonthlyBundles(db, today);
+    if (suspended + renewed + bundles > 0) {
+      log(`billing: ${suspended} suspended, ${renewed} renewed, ${bundles} credit bundles`);
+    }
   });
   await boss.schedule(QUEUES.billing, '0 1 * * *', null, { tz: 'Asia/Kolkata' });
 
@@ -87,6 +99,28 @@ export async function registerQueues(
     while ((await sendQueuedPush(db, sender)) === 500);
   });
   await boss.schedule(QUEUES.push, '* * * * *', null, { tz: 'Asia/Kolkata' });
+
+  // WhatsApp, SMS and email every minute (CHG-05): first the WhatsApp copies of alerts that
+  // no app delivered, then everything queued. Log stand-ins until the provider keys are set
+  // (MESSAGING_PROVIDER=live with WHATSAPP_* / MSG91_* settings).
+  const providers = providersFrom(process.env, log);
+  await boss.createQueue(QUEUES.paid);
+  await boss.work(QUEUES.paid, async () => {
+    const copies = await queueFallbacks(db);
+    // Up to 200 a minute; messages a provider could not take yet stay queued for the next run.
+    const sent = await sendQueuedPaid(db, providers);
+    if (copies + sent > 0) log(`paid messages: ${copies} fallbacks queued, ${sent} handled`);
+  });
+  await boss.schedule(QUEUES.paid, '* * * * *', null, { tz: 'Asia/Kolkata' });
+
+  // App invitations and reminders to parents not on the app yet, mid-morning (FR-NOT-11).
+  await boss.createQueue(QUEUES.invites);
+  await boss.work(QUEUES.invites, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const n = await queueInvites(db, today, inviteLinksFrom(process.env));
+    if (n > 0) log(`app invitations queued: ${n}`);
+  });
+  await boss.schedule(QUEUES.invites, '0 10 * * *', null, { tz: 'Asia/Kolkata' });
 
   // Fee reminders once a morning, on the school's reminder days (FR-NOT-04).
   await boss.createQueue(QUEUES.feeReminders);

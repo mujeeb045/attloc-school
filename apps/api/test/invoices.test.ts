@@ -42,19 +42,21 @@ afterAll(async () => {
 });
 
 describe('GST and invoice numbers (FR-BIL-03)', () => {
-  it('splits GST by state and numbers by financial year', () => {
-    expect(gstFor(750000, 'Telangana', 'telangana')).toEqual({
-      cgst: 67500,
-      sgst: 67500,
+  it('works GST back out of the price (prices include GST, CHG-20) and numbers by year', () => {
+    expect(gstFor(1180000, 'Telangana', 'telangana')).toEqual({
+      taxable: 1000000,
+      cgst: 90000,
+      sgst: 90000,
       igst: 0,
-      total: 885000,
+      total: 1180000,
     });
-    expect(gstFor(750000, 'Telangana', 'Karnataka').igst).toBe(135000);
-    expect(gstFor(750000, 'Telangana', 'Karnataka', false)).toEqual({
+    expect(gstFor(1180000, 'Telangana', 'Karnataka').igst).toBe(180000);
+    expect(gstFor(1180000, 'Telangana', 'Karnataka', false)).toEqual({
+      taxable: 1180000,
       cgst: 0,
       sgst: 0,
       igst: 0,
-      total: 750000,
+      total: 1180000,
     });
     expect(financialYear('2027-03-31')).toBe('2026-27');
     expect(financialYear('2027-04-01')).toBe('2027-28');
@@ -72,12 +74,13 @@ describe('Super Admin changes a school plan', () => {
     const inv = res.json().invoice;
     expect(inv).toMatchObject({
       invoiceNo: 'ATL/2026-27/00001',
-      listPricePaise: 1000000,
-      discountPaise: 250000,
-      taxablePaise: 750000,
-      cgstPaise: 67500,
-      sgstPaise: 67500,
-      totalPaise: 885000,
+      // ₹15,000 less 25% = ₹11,250, GST included: 9,533.90 + 9% + 9%.
+      listPricePaise: 1500000,
+      discountPaise: 375000,
+      taxablePaise: 953390,
+      cgstPaise: 85805,
+      sgstPaise: 85805,
+      totalPaise: 1125000,
       periodTo: '2028-01-11',
       status: 'issued',
     });
@@ -108,9 +111,9 @@ describe('Super Admin changes a school plan', () => {
     });
     expect(up.statusCode).toBe(201);
     const inv = up.json().invoice;
-    // Paid ₹7,500 for 365 days; 183 days unused. No launch offer after the first paid year.
+    // Paid ₹11,250 for 365 days; 183 days unused. No launch offer after the first paid year.
     expect(inv.discountPaise).toBe(0);
-    expect(inv.prorataCreditPaise).toBe(Math.round((750000 * 183) / 365));
+    expect(inv.prorataCreditPaise).toBe(Math.round((1125000 * 183) / 365));
     expect(inv.invoiceNo).toBe('ATL/2026-27/00002');
 
     const down = await call(owner, 'POST', `/platform/schools/${admin.schoolId}/plan`, {
@@ -128,7 +131,11 @@ describe('Super Admin changes a school plan', () => {
       startsOn: TODAY,
       reason: 'New school',
     });
-    expect(res.json().invoice).toMatchObject({ igstPaise: 135000, cgstPaise: 0 });
+    expect(res.json().invoice).toMatchObject({
+      igstPaise: 171610,
+      cgstPaise: 0,
+      totalPaise: 1125000,
+    });
     expect(
       (
         await call(admin, 'POST', `/platform/schools/${other.schoolId}/plan`, {
@@ -158,11 +165,12 @@ describe('Super Admin changes a school plan', () => {
     const inv = res.json().invoice;
     expect(inv).toMatchObject({ cgstPaise: 0, sgstPaise: 0, igstPaise: 0 });
     expect(inv.totalPaise).toBe(inv.taxablePaise);
+    expect(inv.totalPaise).toBe(1125000); // same price for the school either way
     expect(inv.seller).toMatchObject({ gstin: null, gstRegistered: false });
 
     // The earlier invoice for the other school still shows its IGST.
     const before = (await call(owner, 'GET', `/platform/schools/${other.schoolId}`)).json();
-    expect(before.invoices[0]).toMatchObject({ igstPaise: 135000 });
+    expect(before.invoices[0]).toMatchObject({ igstPaise: 171610 });
     h.app.seller.gstin = '36ABCDE1234F1Z5';
   });
 });

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { formatRupees } from '@attloc/shared';
 import { Link } from 'react-router';
 import { api, errorText } from '../api';
+import { useSession } from '../session';
+import { OnlineFeeSettings } from './OnlinePayments';
 import { invoiceStatus, type InvoiceData } from './Invoice';
 import { formatDate } from './Fees';
 
@@ -16,6 +18,8 @@ interface PlanInfo {
   };
   students: number;
   gstPercent: number;
+  credits: { bundle: number; bundleEndsOn: string | null; topup: number; total: number };
+  creditPacks: { id: string; credits: number; pricePaise: number; validityMonths: number }[];
   plans: {
     code: string;
     name: string;
@@ -46,14 +50,27 @@ export function PlanPage() {
   const [info, setInfo] = useState<PlanInfo | null>(null);
   const [invoices, setInvoices] = useState<InvoiceData[]>([]);
   const [error, setError] = useState('');
-  useEffect(() => {
+  const [ordered, setOrdered] = useState('');
+  const isAdmin = useSession().roles.includes('admin');
+  const load = () => {
     api<PlanInfo>('GET', '/v1/billing/plan')
       .then(setInfo)
       .catch((err) => setError(errorText(err)));
     api<InvoiceData[]>('GET', '/v1/billing/invoices')
       .then(setInvoices)
       .catch(() => undefined);
-  }, []);
+  };
+  useEffect(load, []);
+  async function order(packId: string) {
+    setError('');
+    try {
+      const inv = await api<InvoiceData>('POST', `/v1/billing/credit-packs/${packId}/order`);
+      setOrdered(inv.invoiceNo);
+      load();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
   if (!info) return <div className="card">{error || 'Loading…'}</div>;
 
   const { current, students } = info;
@@ -104,8 +121,45 @@ export function PlanPage() {
         </div>
       )}
 
+      {current.isPro && (
+        <>
+          <h2 style={{ marginTop: 24 }}>Message credits</h2>
+          <p>
+            {info.credits.total} credits left: {info.credits.bundle} from this month&apos;s bundle
+            {info.credits.bundleEndsOn &&
+              ` (until ${formatDate(info.credits.bundleEndsOn)})`} and {info.credits.topup} from
+            top-ups. One WhatsApp or SMS message takes one credit; app notifications and email are
+            free. The monthly bundle is used first.
+          </p>
+          {info.creditPacks.length > 0 && (
+            <ul>
+              {info.creditPacks.map((p) => (
+                <li key={p.id}>
+                  {p.credits.toLocaleString('en-IN')} credits for {formatRupees(p.pricePaise)}
+                  {info.gstPercent > 0 && ' including GST'}, valid {p.validityMonths} months{' '}
+                  {isAdmin && (
+                    <button className="link" onClick={() => void order(p.id)}>
+                      Order
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {ordered && (
+            <div className="notice" role="status">
+              Invoice {ordered} is ready below. The credits arrive as soon as Attloc receives the
+              payment.
+            </div>
+          )}
+          {error && <div className="error">{error}</div>}
+        </>
+      )}
+
+      <OnlineFeeSettings />
+
       <h2 style={{ marginTop: 24 }}>
-        Pro plans (yearly{info.gstPercent > 0 ? `, plus ${info.gstPercent}% GST` : ''})
+        Pro plans (yearly{info.gstPercent > 0 ? ', GST included' : ''})
       </h2>
       <ul>
         {PRO_FEATURES.map((f) => (

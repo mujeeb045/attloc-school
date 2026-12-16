@@ -70,7 +70,7 @@ describe('Super Admin plans and offers (FR-BIL-07)', () => {
     const res = await call(support, 'GET', '/platform/plans');
     expect(res.statusCode).toBe(200);
     const pro = res.json().plans.find((p: { code: string }) => p.code === 'pro_300');
-    expect(pro.prices[0]).toMatchObject({ yearlyPricePaise: 1000000, inForce: true });
+    expect(pro.prices[0]).toMatchObject({ yearlyPricePaise: 1500000, inForce: true });
     expect((await call(schoolAdmin, 'GET', '/platform/plans')).statusCode).toBe(403);
     expect((await call(support, 'POST', '/platform/confirm-code')).statusCode).toBe(403);
   });
@@ -78,7 +78,7 @@ describe('Super Admin plans and offers (FR-BIL-07)', () => {
   it('changes a price from a date with a reason and a code, keeping the old one', async () => {
     const body = {
       planCode: 'pro_1500',
-      yearlyPricePaise: 4000000,
+      yearlyPricePaise: 6000000,
       monthlyCredits: 800,
       reason: 'Yearly review',
     };
@@ -112,13 +112,13 @@ describe('Super Admin plans and offers (FR-BIL-07)', () => {
       .where(eq(planPrice.planCode, 'pro_1500'))
       .orderBy(planPrice.validFrom);
     expect(prices.map((p) => [p.validFrom, p.validTo, p.yearlyPricePaise])).toEqual([
-      ['2026-12-01', '2027-02-28', 3600000],
-      ['2027-03-01', null, 4000000],
+      ['2026-12-01', '2027-02-28', 5400000],
+      ['2027-03-01', null, 6000000],
     ]);
     // Today's price for schools is unchanged until 1 March.
     const plan = (await call(schoolAdmin, 'GET', '/billing/plan')).json();
     expect(plan.plans.find((p: { code: string }) => p.code === 'pro_1500').yearlyPricePaise).toBe(
-      3600000,
+      5400000,
     );
     const history = await h.platform
       .select()

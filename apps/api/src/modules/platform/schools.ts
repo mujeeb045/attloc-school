@@ -13,7 +13,14 @@ import {
 } from '@attloc/db';
 import { AppError, badRequest } from '../../errors.js';
 import { changePlan } from '../billing/invoices.js';
-import { cancelInvoice, issueCreditNote, restorePaidYear } from '@attloc/db';
+import {
+  addCreditLot,
+  cancelInvoice,
+  creditBalance,
+  issueCreditNote,
+  sellCreditPack,
+  settleInvoice,
+} from '@attloc/db';
 import { todayIst } from '../fees/util.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { platformGuards } from './guard.js';
@@ -80,6 +87,7 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
       students: await countedStudents(db, id),
       subscriptions,
       invoices,
+      credits: await creditBalance(db, id, todayIst()),
     };
   });
 
@@ -145,7 +153,7 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
         .update(invoice)
         .set({ status: 'paid', paidOn: input.paidOn, updatedAt: new Date(), updatedBy: userId })
         .where(eq(invoice.id, inv.id));
-      await restorePaidYear(tx, inv.id, userId);
+      await settleInvoice(tx, inv.id, input.paidOn, userId);
       await tx.insert(auditLog).values({
         schoolId: inv.schoolId,
         actorUserId: userId,
@@ -217,6 +225,51 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
       return n;
     });
     return reply.code(201).send(note);
+  });
+
+  /** Attloc's gift of message credits (FR-BIL-07 school details: grant credits). */
+  app.post('/platform/schools/:id/credits/grant', change, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const input = z
+      .object({
+        credits: z.number().int().min(1).max(100_000),
+        months: z.number().int().min(1).max(12).default(12),
+        reason: z.string().trim().min(3).max(300),
+      })
+      .parse(req.body);
+    const lot = await db.transaction(async (tx) => {
+      const [s] = await tx.select({ id: school.id }).from(school).where(eq(school.id, id));
+      if (!s) throw new AppError(404, 'not_found', 'School not found.');
+      const l = await addCreditLot(tx, {
+        schoolId: id,
+        kind: 'grant',
+        credits: input.credits,
+        from: todayIst(),
+        months: input.months,
+        note: input.reason,
+        userId: req.session!.userId,
+      });
+      await audited(tx, req, id, 'create', 'credit_entry', l.id, input);
+      return l;
+    });
+    return reply.code(201).send(lot);
+  });
+
+  /** Sell a top-up pack: issues the invoice; credits arrive when it is paid. */
+  app.post('/platform/schools/:id/credit-packs', change, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const { packId } = z.object({ packId: z.uuid() }).parse(req.body);
+    const inv = await db.transaction(async (tx) => {
+      const i = await sellCreditPack(tx, app.seller, {
+        schoolId: id,
+        packId,
+        today: todayIst(),
+        userId: req.session!.userId,
+      });
+      await audited(tx, req, id, 'create', 'invoice', i.id, { kind: 'credits', packId });
+      return i;
+    });
+    return reply.code(201).send(inv);
   });
 
   /** Suspend a school (no one can sign in to it) or bring it back. Data is kept. */

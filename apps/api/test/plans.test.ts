@@ -61,7 +61,7 @@ describe('Free plan (FR-BIL-01, 05)', () => {
     expect(body.current).toMatchObject({ code: 'free', status: 'free', studentLimit: 100 });
     expect(body.gstPercent).toBe(0); // no GSTIN set: no GST is added
     expect(body.plans.find((p: { code: string }) => p.code === 'pro_500')).toMatchObject({
-      yearlyPricePaise: 1600000,
+      yearlyPricePaise: 2400000,
       monthlyCredits: 250,
     });
     expect(body.offers.map((o: { code: string }) => o.code)).toContain('launch_25');

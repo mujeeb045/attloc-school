@@ -51,3 +51,15 @@ export {
 } from './plans.js';
 export { escalateConcerns, closeResolvedConcerns } from './concern-jobs.js';
 export * from './invoicing.js';
+export {
+  addCreditLot,
+  creditBalance,
+  grantMonthlyBundles,
+  openLots,
+  refundCredits,
+  useCredits,
+} from './credits.js';
+export * from './providers.js';
+export * from './paid-messages.js';
+export * from './invites.js';
+export * from './gateway.js';

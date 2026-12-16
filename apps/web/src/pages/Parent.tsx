@@ -6,6 +6,7 @@ import { ConsentForm, PrivacySettings, useConsent } from './Privacy';
 import { useSession } from '../session';
 import { formatDate } from './Fees';
 import { StudentLeave } from './Leave';
+import { PayOnline } from './PayOnline';
 import { CATEGORY, CONCERN_STATUS, ConcernThread, Inbox, type ConcernRow } from './Messages';
 
 /* Parent web screens (CHG-07, FR-DSH-02, FR-ATT-04, FR-ATT-07, FR-NOT-12). */
@@ -301,9 +302,7 @@ export function ChildFees() {
               <span className="error"> · {formatRupees(f.overduePaise)} overdue</span>
             )}
           </p>
-          <p className="hint">
-            Pay at the school office. Online payment comes with the school's Pro plan.
-          </p>
+          <PayOnline studentId={id!} />
           <h2>Dues</h2>
           {f.dues.length === 0 ? (
             <div className="hint">No fees billed yet.</div>

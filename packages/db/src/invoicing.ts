@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from './client.js';
+import { addCreditLot } from './credits.js';
 import {
+  creditPack,
   invoice,
   invoiceCounter,
   offer,
@@ -57,18 +59,25 @@ export const gstRegistered = (seller: Seller) => !!seller.gstin?.trim();
  * CGST + SGST inside our state, IGST across states; split so the parts add up exactly.
  * Not registered (no GSTIN, under the ₹20 lakh threshold): no GST at all.
  */
+/**
+ * GST on an amount. Attloc's prices INCLUDE GST (CHG-20): the school pays the price shown,
+ * and once Attloc is GST-registered the 18% is worked back out of it (taxable value =
+ * amount / 1.18), as CGST + SGST in our own state or IGST elsewhere. Not registered: the
+ * whole amount is the value and there is no GST.
+ */
 export function gstFor(
-  taxablePaise: number,
+  amountPaise: number,
   sellerState: string,
   buyerState: string | null,
   registered = true,
 ) {
-  if (!registered) return { cgst: 0, sgst: 0, igst: 0, total: taxablePaise };
-  const tax = Math.round((taxablePaise * GST_PERCENT) / 100);
+  if (!registered) return { taxable: amountPaise, cgst: 0, sgst: 0, igst: 0, total: amountPaise };
+  const taxable = Math.round((amountPaise * 100) / (100 + GST_PERCENT));
+  const tax = amountPaise - taxable;
   const same = !buyerState || buyerState.trim().toLowerCase() === sellerState.trim().toLowerCase();
-  if (!same) return { cgst: 0, sgst: 0, igst: tax, total: taxablePaise + tax };
+  if (!same) return { taxable, cgst: 0, sgst: 0, igst: tax, total: amountPaise };
   const cgst = Math.floor(tax / 2);
-  return { cgst, sgst: tax - cgst, igst: 0, total: taxablePaise + tax };
+  return { taxable, cgst, sgst: tax - cgst, igst: 0, total: amountPaise };
 }
 
 async function nextInvoiceNo(tx: Tx, issuedOn: string, prefix = 'ATL'): Promise<string> {
@@ -227,10 +236,10 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
       .where(eq(schoolSubscription.id, covering.sub.id));
   }
 
-  const taxable = Math.max(0, price.yearlyPricePaise - discount - prorata);
+  const payable = Math.max(0, price.yearlyPricePaise - discount - prorata);
   // The rule in force on the day the invoice is issued; earlier invoices never change.
   const registered = gstRegistered(seller);
-  const gst = gstFor(taxable, seller.state, buyer.state, registered);
+  const gst = gstFor(payable, seller.state, buyer.state, registered);
   const endsOn = addDays(addYears(input.startsOn, 1), -1);
   const issuedOn = input.today;
   const [inv] = await tx
@@ -247,7 +256,7 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
       offerId: best?.offer.id ?? null,
       discountPaise: discount,
       prorataCreditPaise: prorata,
-      taxablePaise: taxable,
+      taxablePaise: gst.taxable,
       cgstPaise: gst.cgst,
       sgstPaise: gst.sgst,
       igstPaise: gst.igst,
@@ -256,6 +265,7 @@ export async function changePlan(tx: Tx, seller: Seller, input: PlanChange) {
         ...seller,
         gstin: registered ? seller.gstin!.trim() : null,
         gstRegistered: registered,
+        gstIncluded: true,
         sac: '998315',
       },
       buyer: {
@@ -379,6 +389,87 @@ export async function suspendUnpaid(db: Db, today: string): Promise<number> {
   return rows.length;
 }
 
+/**
+ * Sell a top-up credit pack (FR-NOT-07): an invoice of kind 'credits' from the price list in
+ * force today. The credits arrive when it is paid (settleInvoice), valid from that day.
+ */
+export async function sellCreditPack(
+  tx: Tx,
+  seller: Seller,
+  input: { schoolId: string; packId: string; today: string; userId: string | null },
+) {
+  const [pack] = await tx.select().from(creditPack).where(eq(creditPack.id, input.packId));
+  if (
+    !pack ||
+    pack.status !== 'active' ||
+    pack.validFrom > input.today ||
+    (pack.validTo !== null && pack.validTo < input.today)
+  ) {
+    throw badRequest('That credit pack is not on sale today.');
+  }
+  const [buyer] = await tx.select().from(school).where(eq(school.id, input.schoolId));
+  if (!buyer) throw new BillingError(404, 'not_found', 'School not found.');
+  const registered = gstRegistered(seller);
+  const gst = gstFor(pack.pricePaise, seller.state, buyer.state, registered);
+  const [inv] = await tx
+    .insert(invoice)
+    .values({
+      schoolId: buyer.id,
+      invoiceNo: await nextInvoiceNo(tx, input.today),
+      kind: 'credits',
+      creditPackId: pack.id,
+      description: `Attloc message credits: ${pack.credits.toLocaleString('en-IN')} credits, valid ${pack.validityMonths} months from payment`,
+      listPricePaise: pack.pricePaise,
+      taxablePaise: gst.taxable,
+      cgstPaise: gst.cgst,
+      sgstPaise: gst.sgst,
+      igstPaise: gst.igst,
+      totalPaise: gst.total,
+      seller: {
+        ...seller,
+        gstin: registered ? seller.gstin!.trim() : null,
+        gstRegistered: registered,
+        gstIncluded: true,
+        sac: '998315',
+      },
+      buyer: {
+        name: buyer.name,
+        address: [buyer.address, buyer.city, buyer.state, buyer.pincode].filter(Boolean).join(', '),
+        gstin: buyer.gstin,
+        state: buyer.state,
+      },
+      placeOfSupply: buyer.state,
+      issuedOn: input.today,
+      dueOn: addDays(input.today, 15),
+      createdBy: input.userId,
+      updatedBy: input.userId,
+    })
+    .returning();
+  return inv!;
+}
+
+/**
+ * Everything that follows an invoice being paid: a suspended plan year comes back, and a
+ * top-up pack's credits are added (once).
+ */
+export async function settleInvoice(tx: Tx, invoiceId: string, paidOn: string, userId: string) {
+  await restorePaidYear(tx, invoiceId, userId);
+  const [inv] = await tx.select().from(invoice).where(eq(invoice.id, invoiceId));
+  if (inv?.kind !== 'credits' || !inv.creditPackId) return;
+  const [pack] = await tx.select().from(creditPack).where(eq(creditPack.id, inv.creditPackId));
+  if (!pack) return;
+  await addCreditLot(tx, {
+    schoolId: inv.schoolId,
+    kind: 'topup',
+    credits: pack.credits,
+    from: paidOn,
+    months: pack.validityMonths,
+    invoiceId: inv.id,
+    note: inv.invoiceNo,
+    userId,
+  });
+}
+
 /** When an invoice is paid, a year suspended for that invoice comes back. */
 export async function restorePaidYear(tx: Tx, invoiceId: string, userId: string) {
   await tx
@@ -446,7 +537,10 @@ export async function issueCreditNote(tx: Tx, c: InvoiceCorrection) {
       planCode: inv.planCode,
       periodFrom: inv.periodFrom,
       periodTo: inv.periodTo,
-      listPricePaise: inv.taxablePaise,
+      // Invoices before CHG-20 added GST on top of the taxable value; later ones include it.
+      listPricePaise: (inv.seller as { gstIncluded?: boolean }).gstIncluded
+        ? inv.totalPaise
+        : inv.taxablePaise,
       taxablePaise: inv.taxablePaise,
       cgstPaise: inv.cgstPaise,
       sgstPaise: inv.sgstPaise,

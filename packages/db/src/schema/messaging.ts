@@ -103,6 +103,8 @@ export const messageStatus = pgEnum('message_status', [
   'delivered',
   'failed',
   'no_app',
+  /** Not sent: the parent turned this channel off, or the school had no credits left. */
+  'skipped',
 ]);
 
 /** One message to one person on one channel: their inbox row and the delivery report. */
@@ -124,6 +126,8 @@ export const message = pgTable(
     body: text('body').notNull(),
     link: text('link'),
     credits: integer('credits').notNull().default(0),
+    /** A WhatsApp or SMS copy of a push message the app did not deliver (CHG-03 fallback). */
+    fallbackOf: uuid('fallback_of'),
     status: messageStatus('status').notNull().default('queued'),
     provider: text('provider'),
     providerMessageId: text('provider_message_id'),
@@ -137,6 +141,9 @@ export const message = pgTable(
     index('message_user_idx').on(t.userId, t.createdAt),
     index('message_notice_idx').on(t.noticeId),
     index('message_queue_idx').on(t.status, t.createdAt),
+    uniqueIndex('message_fallback_key')
+      .on(t.fallbackOf)
+      .where(sql`${t.fallbackOf} is not null`),
     foreignKey({
       name: 'message_notice_fk',
       columns: [t.schoolId, t.noticeId],

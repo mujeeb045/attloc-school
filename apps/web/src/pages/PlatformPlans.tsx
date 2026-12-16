@@ -239,7 +239,7 @@ export function PlatformPlans() {
                 />
               </div>
               <div className="field">
-                <label htmlFor="pp-rs">Price a year (₹, before GST)</label>
+                <label htmlFor="pp-rs">Price a year (₹, GST included)</label>
                 <input
                   id="pp-rs"
                   inputMode="decimal"

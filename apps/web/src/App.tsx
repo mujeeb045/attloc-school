@@ -6,6 +6,8 @@ import { AttendanceHome, AttendanceRegister, MarkAttendance } from './pages/Atte
 import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
 import { PlanPage } from './pages/Plan';
+import { TestCheckout } from './pages/PayOnline';
+import { InvitesPage, StopInvites } from './pages/Invites';
 import { OfficeDashboard } from './pages/Dashboard';
 import { PlatformPlans } from './pages/PlatformPlans';
 import { PlatformSchool, PlatformSchools } from './pages/PlatformSchools';
@@ -61,6 +63,9 @@ function Shell({ children }: { children: React.ReactNode }) {
             <NavLink to="/settings/staff">Staff</NavLink>
           )}
           {(isAdmin || roles.includes('accountant')) && <NavLink to="/settings/plan">Plan</NavLink>}
+          {(isAdmin || roles.includes('accountant')) && (
+            <NavLink to="/settings/invites">App invitations</NavLink>
+          )}
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           {me?.platformRole && <a href="/platform/plans">Super Admin</a>}
           <button className="link" onClick={() => void signOut()}>
@@ -142,6 +147,8 @@ export function App() {
 
   // The office check-in screen signs in with its own screen link, not a person.
   if (window.location.pathname === '/checkin-screen') return <CheckinScreen />;
+  // A parent's stop link from an app invitation needs no sign-in.
+  if (window.location.pathname === '/stop') return <StopInvites />;
   if (loading) return <div className="page narrow">Loading…</div>;
 
   if (!me) {
@@ -181,6 +188,7 @@ export function App() {
         <Route path="/children/:id/attendance" element={page(<ChildAttendance />)} />
         <Route path="/children/:id/fees" element={page(<ChildFees />)} />
         <Route path="/children/:id/leave" element={page(<ChildLeave />)} />
+        <Route path="/pay/test/:orderId" element={page(<TestCheckout />)} />
         <Route
           path="/receipts/:id"
           element={page(<Receipt path="/v1/parent/receipts" asParent />)}
@@ -407,6 +415,16 @@ export function App() {
           element={
             <Shell>
               <InvoiceView path="/v1/billing/invoices" back="/settings/plan" />
+            </Shell>
+          }
+        />
+      )}
+      {canSeeStaff && (
+        <Route
+          path="/settings/invites"
+          element={
+            <Shell>
+              <InvitesPage />
             </Shell>
           }
         />
