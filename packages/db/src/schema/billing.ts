@@ -158,6 +158,8 @@ export const invoice = pgTable(
     correctsInvoiceId: uuid('corrects_invoice_id'),
     description: text('description').notNull(),
     planCode: text('plan_code'),
+    /** For a top-up invoice: the pack sold, whose credits arrive when it is paid. */
+    creditPackId: uuid('credit_pack_id'),
     periodFrom: date('period_from'),
     periodTo: date('period_to'),
     listPricePaise: paise('list_price_paise').notNull(),

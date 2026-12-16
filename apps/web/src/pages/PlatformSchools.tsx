@@ -94,6 +94,7 @@ interface Detail {
     source: string;
   }[];
   invoices: InvoiceData[];
+  credits: { bundle: number; topup: number; total: number };
 }
 
 const todayIst = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
@@ -182,6 +183,23 @@ export function PlatformSchool() {
               `/v1/platform/schools/${id}/status`,
               { status, reason },
               status === 'suspended' ? 'School suspended.' : 'School restored.',
+            )
+          }
+        />
+        <Credits
+          credits={d.credits}
+          onGrant={(credits, months, reason) =>
+            post(
+              `/v1/platform/schools/${id}/credits/grant`,
+              { credits, months, reason },
+              `${credits} credits given.`,
+            )
+          }
+          onSell={(packId) =>
+            post(
+              `/v1/platform/schools/${id}/credit-packs`,
+              { packId },
+              'Top-up invoice issued. Credits arrive when it is paid.',
             )
           }
         />
@@ -382,6 +400,102 @@ function Correction({
         {paid ? 'Issue credit note for the full amount' : 'Cancel this invoice'}
       </button>
     </details>
+  );
+}
+
+/** Message credits: balance, Attloc's gift, and selling a top-up pack (FR-NOT-07). */
+function Credits({
+  credits,
+  onGrant,
+  onSell,
+}: {
+  credits: { bundle: number; topup: number; total: number };
+  onGrant: (credits: number, months: number, reason: string) => Promise<void>;
+  onSell: (packId: string) => Promise<void>;
+}) {
+  const [packs, setPacks] = useState<{ id: string; credits: number; pricePaise: number }[]>([]);
+  const [grant, setGrant] = useState({ credits: '', months: '12', reason: '' });
+  const [packId, setPackId] = useState('');
+  useEffect(() => {
+    api<{
+      creditPacks: {
+        id: string;
+        credits: number;
+        pricePaise: number;
+        status: string;
+        inForce: boolean;
+      }[];
+    }>('GET', '/v1/platform/plans')
+      .then((r) => setPacks(r.creditPacks.filter((p) => p.status === 'active' && p.inForce)))
+      .catch(() => undefined);
+  }, []);
+  return (
+    <>
+      <h2>Message credits</h2>
+      <p>
+        {credits.total} left ({credits.bundle} this month&apos;s bundle, {credits.topup} top-ups and
+        gifts)
+      </p>
+      <details>
+        <summary>Give credits…</summary>
+        <div className="field">
+          <label htmlFor="g-credits">Credits</label>
+          <input
+            id="g-credits"
+            type="number"
+            min={1}
+            value={grant.credits}
+            onChange={(e) => setGrant({ ...grant, credits: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="g-months">Valid for (months)</label>
+          <input
+            id="g-months"
+            type="number"
+            min={1}
+            max={12}
+            value={grant.months}
+            onChange={(e) => setGrant({ ...grant, months: e.target.value })}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="g-reason">Reason</label>
+          <input
+            id="g-reason"
+            value={grant.reason}
+            onChange={(e) => setGrant({ ...grant, reason: e.target.value })}
+          />
+        </div>
+        <button
+          className="secondary"
+          disabled={!(Number(grant.credits) > 0) || grant.reason.trim().length < 3}
+          onClick={() =>
+            void onGrant(Number(grant.credits), Number(grant.months), grant.reason).then(() =>
+              setGrant({ credits: '', months: '12', reason: '' }),
+            )
+          }
+        >
+          Give credits
+        </button>
+      </details>
+      {packs.length > 0 && (
+        <details>
+          <summary>Sell a top-up pack…</summary>
+          <select value={packId} onChange={(e) => setPackId(e.target.value)}>
+            <option value="">Choose a pack</option>
+            {packs.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.credits} credits for {formatRupees(p.pricePaise)}
+              </option>
+            ))}
+          </select>{' '}
+          <button className="secondary" disabled={!packId} onClick={() => void onSell(packId)}>
+            Issue invoice
+          </button>
+        </details>
+      )}
+    </>
   );
 }
 

@@ -23,6 +23,8 @@ interface Sent {
   readCount: number;
   pushedCount: number;
   noAppCount: number;
+  whatsappCount: number;
+  urgent: boolean;
 }
 interface InboxItem {
   id: string;
@@ -95,6 +97,22 @@ export function MessagesPage() {
   );
 }
 
+const CHANNEL = { push: 'App', whatsapp: 'WhatsApp', sms: 'SMS', email: 'Email' } as const;
+const SKIPPED: Record<string, string> = {
+  opted_out: 'Not sent: parent turned this off',
+  no_credits: 'Not sent: no credits left',
+  not_pro: 'Not sent: Pro plan needed',
+  no_mobile: 'Not sent: no mobile number',
+  no_email: 'Not sent: no email address',
+};
+function statusText(status: string, error: string | null) {
+  if (status === 'queued') return 'Sending';
+  if (status === 'no_app') return 'No app yet (sees it in the inbox once signed in)';
+  if (status === 'failed') return 'Failed';
+  if (status === 'skipped') return SKIPPED[error ?? ''] ?? 'Not sent';
+  return 'Sent';
+}
+
 function WriteNotice({ onSent }: { onSent: () => void }) {
   const [opts, setOpts] = useState<{
     canSendToSchool: boolean;
@@ -106,7 +124,13 @@ function WriteNotice({ onSent }: { onSent: () => void }) {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [people, setPeople] = useState<number | null>(null);
+  const [paid, setPaid] = useState<{ pro: boolean; parents: number; credits: number } | null>(null);
+  const [urgent, setUrgent] = useState(false);
+  const [whatsapp, setWhatsapp] = useState(false);
   const [error, setError] = useState('');
+  const { roles } = useSession();
+  const isAdmin = roles.includes('admin');
+  const toStaff = audience === 'all_staff' || audience === 'teachers';
   useEffect(() => {
     api<NonNullable<typeof opts>>('GET', '/v1/notices/audiences')
       .then((o) => {
@@ -123,17 +147,22 @@ function WriteNotice({ onSent }: { onSent: () => void }) {
     body,
     audience,
     audienceIds: audience === 'classes' || audience === 'sections' ? ids : [],
+    urgent: urgent && !toStaff,
+    whatsapp: whatsapp && !toStaff,
   });
   useEffect(() => {
     setPeople(null);
     if ((audience === 'classes' || audience === 'sections') && ids.length === 0) return;
     const t = setTimeout(() => {
-      api<{ people: number }>('POST', '/v1/notices/preview', {
-        ...payload(),
-        title: 'Preview',
-        body: 'Preview',
-      })
-        .then((r) => setPeople(r.people))
+      api<{ people: number; pro: boolean; parents: number; credits: number }>(
+        'POST',
+        '/v1/notices/preview',
+        { ...payload(), title: 'Preview', body: 'Preview', urgent: false, whatsapp: false },
+      )
+        .then((r) => {
+          setPeople(r.people);
+          setPaid(r);
+        })
         .catch(() => undefined);
     }, 300);
     return () => clearTimeout(t);
@@ -222,6 +251,22 @@ function WriteNotice({ onSent }: { onSent: () => void }) {
         />
         <div className="hint">To share a video, paste a YouTube or Google Drive link.</div>
       </div>
+      {!toStaff && paid?.pro && (
+        <div className="field" role="group" aria-label="Paid options">
+          {isAdmin && (
+            <label style={{ display: 'block' }}>
+              <input type="checkbox" checked={urgent} onChange={() => setUrgent(!urgent)} /> Urgent:
+              parents who have not read it in 10 minutes get it on WhatsApp (or SMS)
+            </label>
+          )}
+          <label style={{ display: 'block' }}>
+            <input type="checkbox" checked={whatsapp} onChange={() => setWhatsapp(!whatsapp)} />{' '}
+            Also send on WhatsApp now ({paid.parents} {paid.parents === 1 ? 'credit' : 'credits'};
+            the school has {paid.credits})
+          </label>
+          <div className="hint">Parents who turned WhatsApp off are skipped and cost nothing.</div>
+        </div>
+      )}
       <p>
         {people === null
           ? ' '
@@ -245,7 +290,9 @@ function SentList() {
         name: string;
         mobile: string;
         studentName: string | null;
+        channel: 'push' | 'whatsapp' | 'sms' | 'email';
         status: string;
+        error: string | null;
         readAt: string | null;
       }[]
     | null
@@ -285,8 +332,11 @@ function SentList() {
               {rows.map((n) => (
                 <tr key={n.id}>
                   <td>
-                    {n.title}
+                    {n.urgent && <span className="badge">Urgent</span>} {n.title}
                     {n.postedByName && <div className="hint">by {n.postedByName}</div>}
+                    {n.whatsappCount > 0 && (
+                      <div className="hint">{n.whatsappCount} on WhatsApp</div>
+                    )}
                   </td>
                   <td>{AUDIENCE[n.audience]}</td>
                   <td>{when(n.publishedAt)}</td>
@@ -313,7 +363,8 @@ function SentList() {
                 <tr>
                   <th>Name</th>
                   <th>Child</th>
-                  <th>App notification</th>
+                  <th>How</th>
+                  <th>Status</th>
                   <th>Read</th>
                 </tr>
               </thead>
@@ -325,15 +376,8 @@ function SentList() {
                       <div className="hint">{p.mobile}</div>
                     </td>
                     <td>{p.studentName ?? ''}</td>
-                    <td>
-                      {p.status === 'queued'
-                        ? 'Sending'
-                        : p.status === 'no_app'
-                          ? 'No app yet (sees it in the inbox once signed in)'
-                          : p.status === 'failed'
-                            ? 'Failed'
-                            : 'Sent'}
-                    </td>
+                    <td>{CHANNEL[p.channel]}</td>
+                    <td>{statusText(p.status, p.error)}</td>
                     <td>{p.readAt ? when(p.readAt) : ''}</td>
                   </tr>
                 ))}
@@ -387,6 +431,8 @@ interface Settings {
   isPro?: boolean;
   absenceAlertOn: boolean;
   feeRemindersOn: boolean;
+  absenceEscalateWhatsapp: boolean;
+  whatsappReceiptsOn: boolean;
   feeReminders: {
     daysBefore: number;
     onDueDate: boolean;
@@ -454,6 +500,27 @@ function AlertSettings() {
           onChange={(e) => setS({ ...s, absenceAlertOn: e.target.checked })}
         />{' '}
         Tell parents when their child is marked absent today
+      </label>
+      {s.absenceAlertOn && (
+        <label style={{ display: 'block', marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={s.absenceEscalateWhatsapp}
+            onChange={(e) => setS({ ...s, absenceEscalateWhatsapp: e.target.checked })}
+          />{' '}
+          If a parent has no app or has not seen the alert in 10 minutes, send it on WhatsApp (one
+          credit each)
+        </label>
+      )}
+      <h2>Payment confirmations</h2>
+      <label>
+        <input
+          type="checkbox"
+          checked={s.whatsappReceiptsOn}
+          onChange={(e) => setS({ ...s, whatsappReceiptsOn: e.target.checked })}
+        />{' '}
+        Send the receipt on WhatsApp to parents who have no app or have not seen it in 10 minutes
+        (one credit each)
       </label>
       <h2>Fee reminders</h2>
       <label>

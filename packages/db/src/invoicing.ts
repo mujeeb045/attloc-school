@@ -1,6 +1,8 @@
 import { and, desc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from './client.js';
+import { addCreditLot } from './credits.js';
 import {
+  creditPack,
   invoice,
   invoiceCounter,
   offer,
@@ -377,6 +379,86 @@ export async function suspendUnpaid(db: Db, today: string): Promise<number> {
       .where(eq(schoolSubscription.id, r.subId));
   }
   return rows.length;
+}
+
+/**
+ * Sell a top-up credit pack (FR-NOT-07): an invoice of kind 'credits' from the price list in
+ * force today. The credits arrive when it is paid (settleInvoice), valid from that day.
+ */
+export async function sellCreditPack(
+  tx: Tx,
+  seller: Seller,
+  input: { schoolId: string; packId: string; today: string; userId: string | null },
+) {
+  const [pack] = await tx.select().from(creditPack).where(eq(creditPack.id, input.packId));
+  if (
+    !pack ||
+    pack.status !== 'active' ||
+    pack.validFrom > input.today ||
+    (pack.validTo !== null && pack.validTo < input.today)
+  ) {
+    throw badRequest('That credit pack is not on sale today.');
+  }
+  const [buyer] = await tx.select().from(school).where(eq(school.id, input.schoolId));
+  if (!buyer) throw new BillingError(404, 'not_found', 'School not found.');
+  const registered = gstRegistered(seller);
+  const gst = gstFor(pack.pricePaise, seller.state, buyer.state, registered);
+  const [inv] = await tx
+    .insert(invoice)
+    .values({
+      schoolId: buyer.id,
+      invoiceNo: await nextInvoiceNo(tx, input.today),
+      kind: 'credits',
+      creditPackId: pack.id,
+      description: `Attloc message credits: ${pack.credits.toLocaleString('en-IN')} credits, valid ${pack.validityMonths} months from payment`,
+      listPricePaise: pack.pricePaise,
+      taxablePaise: pack.pricePaise,
+      cgstPaise: gst.cgst,
+      sgstPaise: gst.sgst,
+      igstPaise: gst.igst,
+      totalPaise: gst.total,
+      seller: {
+        ...seller,
+        gstin: registered ? seller.gstin!.trim() : null,
+        gstRegistered: registered,
+        sac: '998315',
+      },
+      buyer: {
+        name: buyer.name,
+        address: [buyer.address, buyer.city, buyer.state, buyer.pincode].filter(Boolean).join(', '),
+        gstin: buyer.gstin,
+        state: buyer.state,
+      },
+      placeOfSupply: buyer.state,
+      issuedOn: input.today,
+      dueOn: addDays(input.today, 15),
+      createdBy: input.userId,
+      updatedBy: input.userId,
+    })
+    .returning();
+  return inv!;
+}
+
+/**
+ * Everything that follows an invoice being paid: a suspended plan year comes back, and a
+ * top-up pack's credits are added (once).
+ */
+export async function settleInvoice(tx: Tx, invoiceId: string, paidOn: string, userId: string) {
+  await restorePaidYear(tx, invoiceId, userId);
+  const [inv] = await tx.select().from(invoice).where(eq(invoice.id, invoiceId));
+  if (inv?.kind !== 'credits' || !inv.creditPackId) return;
+  const [pack] = await tx.select().from(creditPack).where(eq(creditPack.id, inv.creditPackId));
+  if (!pack) return;
+  await addCreditLot(tx, {
+    schoolId: inv.schoolId,
+    kind: 'topup',
+    credits: pack.credits,
+    from: paidOn,
+    months: pack.validityMonths,
+    invoiceId: inv.id,
+    note: inv.invoiceNo,
+    userId,
+  });
 }
 
 /** When an invoice is paid, a year suspended for that invoice comes back. */

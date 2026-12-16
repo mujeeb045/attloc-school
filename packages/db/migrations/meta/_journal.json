@@ -267,6 +267,27 @@
       "when": 1797315769354,
       "tag": "0037_privacy_seed",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797427927028,
+      "tag": "0038_message_credits",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1797427928479,
+      "tag": "0039_message_credits_grants",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797428008893,
+      "tag": "0040_invoice_credit_pack",
+      "breakpoints": true
     }
   ]
 }

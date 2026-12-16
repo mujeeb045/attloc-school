@@ -25,6 +25,8 @@ export function registerMessageSettings(app: FastifyInstance) {
         isPro: plan.isPro,
         absenceAlertOn: s?.absenceAlertOn ?? true,
         feeRemindersOn: s?.feeRemindersOn ?? true,
+        absenceEscalateWhatsapp: s?.absenceEscalateWhatsapp ?? false,
+        whatsappReceiptsOn: s?.whatsappReceiptsOn ?? false,
         feeReminders: r
           ? {
               daysBefore: r.daysBefore,
@@ -43,6 +45,9 @@ export function registerMessageSettings(app: FastifyInstance) {
       .object({
         absenceAlertOn: z.boolean(),
         feeRemindersOn: z.boolean(),
+        /** WhatsApp copy (one credit) when a parent has not seen the app alert in 10 minutes. */
+        absenceEscalateWhatsapp: z.boolean().default(false),
+        whatsappReceiptsOn: z.boolean().default(false),
         feeReminders: z.object({
           daysBefore: z.number().int().min(0).max(30),
           onDueDate: z.boolean(),
@@ -54,7 +59,12 @@ export function registerMessageSettings(app: FastifyInstance) {
       .parse(req.body);
     const auth = authOf(req);
     return inSchool(app, req, async (tx) => {
-      const flags = { absenceAlertOn: input.absenceAlertOn, feeRemindersOn: input.feeRemindersOn };
+      const flags = {
+        absenceAlertOn: input.absenceAlertOn,
+        feeRemindersOn: input.feeRemindersOn,
+        absenceEscalateWhatsapp: input.absenceEscalateWhatsapp,
+        whatsappReceiptsOn: input.whatsappReceiptsOn,
+      };
       await tx
         .insert(notificationSetting)
         .values({ schoolId: auth.schoolId, ...flags, ...stamp(req, 'create') })

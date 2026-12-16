@@ -2,6 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
   and,
+  creditBalance,
+  currentPlan,
   desc,
   enrolment,
   eq,
@@ -26,6 +28,7 @@ import { authOf, requireRole, type Auth } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam, isoDate } from '../setup/common.js';
+import { todayIst } from '../fees/util.js';
 
 /*
  * Notices (FR-NOT-01, CHG-10). Admins post to the whole school, classes, sections, chosen
@@ -44,11 +47,19 @@ const noticeInput = z
     audience: z.enum(['school', 'classes', 'sections', 'students', 'all_staff', 'teachers']),
     audienceIds: z.array(z.uuid()).max(500).default([]),
     expiresOn: isoDate.optional(),
+    /** Urgent (Admin, Pro): any hour, and a WhatsApp or SMS copy if unread in 10 minutes. */
+    urgent: z.boolean().default(false),
+    /** Also send on WhatsApp now (Pro), one credit per parent. */
+    whatsapp: z.boolean().default(false),
   })
   .refine(
     (v) => !['classes', 'sections', 'students'].includes(v.audience) || v.audienceIds.length > 0,
     { message: 'Choose who gets it.', path: ['audienceIds'] },
-  );
+  )
+  .refine((v) => !(v.urgent || v.whatsapp) || !['all_staff', 'teachers'].includes(v.audience), {
+    message: 'Staff notices go in the app only.',
+    path: ['audience'],
+  });
 type NoticeInput = z.infer<typeof noticeInput>;
 
 /** Sections a teacher teaches (class teacher or subject teacher). */
@@ -70,6 +81,25 @@ interface Recipient {
   userId: string;
   studentId: string | null;
   guardianId: string | null;
+}
+
+/**
+ * Paid options (CHG-05): urgent is for Admins; both need Pro, and WhatsApp needs a credit
+ * for each parent it goes to. Returns what the review step shows.
+ */
+async function paidCheck(tx: Tx, auth: Auth, input: NoticeInput, list: Recipient[]) {
+  const today = todayIst();
+  const pro = (await currentPlan(tx, auth.schoolId, today)).isPro;
+  const balance = await creditBalance(tx, auth.schoolId, today);
+  const parents = list.filter((r) => r.guardianId).length;
+  const whatsappCredits = input.whatsapp ? parents : 0;
+  if ((input.urgent || input.whatsapp) && !pro) {
+    throw new AppError(402, 'plan_limit', 'Urgent and WhatsApp messages are for Pro plans.');
+  }
+  if (input.urgent && !auth.roles.includes('admin')) {
+    throw new AppError(403, 'forbidden', 'Only an Admin can send an urgent notice.');
+  }
+  return { pro, parents, whatsappCredits, credits: balance.total };
 }
 
 /** Everyone a notice reaches: one entry per person. */
@@ -130,7 +160,8 @@ export function registerNotices(app: FastifyInstance) {
     return inSchool(app, req, async (tx) => {
       await checkAllowed(tx, auth, input);
       const list = await recipients(tx, input);
-      return { people: list.length };
+      const paid = await paidCheck(tx, auth, input, list);
+      return { people: list.length, ...paid };
     });
   });
 
@@ -141,6 +172,14 @@ export function registerNotices(app: FastifyInstance) {
       await checkAllowed(tx, auth, input);
       const list = await recipients(tx, input);
       if (list.length === 0) throw badRequest('Nobody would get this notice yet.');
+      const paid = await paidCheck(tx, auth, input, list);
+      if (paid.whatsappCredits > paid.credits) {
+        throw new AppError(
+          402,
+          'no_credits',
+          `WhatsApp to ${paid.parents} parents needs ${paid.whatsappCredits} credits and the school has ${paid.credits}. Buy a top-up in Settings > Plan and billing, or send in the app only.`,
+        );
+      }
       const isAdmin = auth.roles.includes('admin');
       const [n] = await tx
         .insert(notice)
@@ -166,15 +205,42 @@ export function registerNotices(app: FastifyInstance) {
             userId: r.userId,
             studentId: r.studentId,
             guardianId: r.guardianId,
-            purpose: staffNotice ? ('staff_notice' as const) : ('notice' as const),
+            purpose: staffNotice
+              ? ('staff_notice' as const)
+              : input.urgent
+                ? ('urgent' as const)
+                : ('notice' as const),
+            isUrgent: input.urgent,
             title: input.title,
             body: input.body.slice(0, 200),
             link: `/inbox/${n!.id}`,
           })),
         );
       }
+      // WhatsApp copies go out from the worker, which checks each parent's choice and
+      // takes the credits (skipped ones cost nothing).
+      const parents = input.whatsapp ? list.filter((r) => r.guardianId) : [];
+      for (let i = 0; i < parents.length; i += 500) {
+        await tx.insert(message).values(
+          parents.slice(i, i + 500).map((r) => ({
+            schoolId: auth.schoolId,
+            noticeId: n!.id,
+            userId: r.userId,
+            studentId: r.studentId,
+            guardianId: r.guardianId,
+            channel: 'whatsapp' as const,
+            purpose: input.urgent ? ('urgent' as const) : ('notice' as const),
+            isUrgent: input.urgent,
+            title: input.title,
+            body: input.body.slice(0, 900),
+            link: `/inbox/${n!.id}`,
+          })),
+        );
+      }
       await audit(tx, req, 'create', 'notice', n!.id, {
         audience: input.audience,
+        urgent: input.urgent,
+        whatsapp: input.whatsapp,
         recipients: list.length,
       });
       return n;
@@ -197,8 +263,10 @@ export function registerNotices(app: FastifyInstance) {
           postedByName: userAccount.displayName,
           recipientCount: notice.recipientCount,
           readCount: sql<number>`(select count(*)::int from notice_read r where r.notice_id = ${notice.id})`,
-          pushedCount: sql<number>`(select count(*)::int from message m where m.notice_id = ${notice.id} and m.status in ('sent','delivered'))`,
+          pushedCount: sql<number>`(select count(*)::int from message m where m.notice_id = ${notice.id} and m.channel = 'push' and m.status in ('sent','delivered'))`,
           noAppCount: sql<number>`(select count(*)::int from message m where m.notice_id = ${notice.id} and m.status = 'no_app')`,
+          whatsappCount: sql<number>`(select count(*)::int from message m where m.notice_id = ${notice.id} and m.channel = 'whatsapp' and m.status in ('sent','delivered'))`,
+          urgent: sql<boolean>`exists (select 1 from message m where m.notice_id = ${notice.id} and m.is_urgent)`,
         })
         .from(notice)
         .leftJoin(userAccount, eq(userAccount.id, notice.postedBy))
@@ -227,7 +295,9 @@ export function registerNotices(app: FastifyInstance) {
           studentName: sql<
             string | null
           >`trim(${student.firstName} || ' ' || coalesce(${student.lastName}, ''))`,
+          channel: message.channel,
           status: message.status,
+          error: message.error,
           readAt: noticeRead.readAt,
         })
         .from(message)
