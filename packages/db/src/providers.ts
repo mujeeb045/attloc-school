@@ -1,3 +1,5 @@
+import { SendEmailCommand, SESv2Client } from '@aws-sdk/client-sesv2';
+
 /*
  * Message providers (CHG-05): SMS through an MSG91-type gateway on Attloc's DLT
  * registration, WhatsApp through Meta's Cloud API, email through Amazon SES. Each is an
@@ -137,6 +139,47 @@ export class Msg91SmsSender implements SmsSender {
   }
 }
 
+/**
+ * Amazon SES (Mumbai) for email (CHG-05: Pro, no credits, fair use). The sending address
+ * (EMAIL_FROM, e.g. no-reply@attloc.com) must be verified in SES first. Credentials come
+ * from the server's AWS settings. Not yet tried against SES: check at WBS 1.5.4.
+ */
+export class SesEmailSender implements EmailSender {
+  readonly name = 'ses';
+  private readonly ses: SESv2Client;
+  constructor(
+    private readonly from: string,
+    region = 'ap-south-1',
+  ) {
+    this.ses = new SESv2Client({ region });
+  }
+  async send(p: { to: string; subject: string; text: string }): Promise<SendResult> {
+    try {
+      const r = await this.ses.send(
+        new SendEmailCommand({
+          FromEmailAddress: this.from,
+          Destination: { ToAddresses: [p.to] },
+          Content: {
+            Simple: {
+              Subject: { Data: p.subject.slice(0, 200), Charset: 'UTF-8' },
+              Body: { Text: { Data: p.text, Charset: 'UTF-8' } },
+            },
+          },
+        }),
+      );
+      return { ok: true, id: r.MessageId ?? 'ses' };
+    } catch (e) {
+      const err = e as { name?: string; message?: string; $metadata?: { httpStatusCode?: number } };
+      const status = err.$metadata?.httpStatusCode ?? 500;
+      return {
+        ok: false,
+        error: `${err.name}: ${err.message}`.slice(0, 300),
+        permanent: status < 500,
+      };
+    }
+  }
+}
+
 /** Settings that choose the providers. Missing keys keep the log stand-in for that channel. */
 export interface ProviderSettings {
   MESSAGING_PROVIDER?: string;
@@ -144,6 +187,8 @@ export interface ProviderSettings {
   WHATSAPP_TOKEN?: string;
   MSG91_AUTH_KEY?: string;
   SMS_TEMPLATES?: string;
+  EMAIL_FROM?: string;
+  AWS_REGION?: string;
 }
 
 export function providersFrom(
@@ -166,7 +211,6 @@ export function providersFrom(
           flows: JSON.parse(env.SMS_TEMPLATES || '{}') as Record<string, string>,
         })
       : fake.sms,
-    // Amazon SES arrives with the S3 work (same AWS account and SDK).
-    email: fake.email,
+    email: env.EMAIL_FROM ? new SesEmailSender(env.EMAIL_FROM, env.AWS_REGION) : fake.email,
   };
 }

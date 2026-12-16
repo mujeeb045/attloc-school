@@ -61,7 +61,11 @@ async function availability(app: FastifyInstance, tx: Tx, schoolId: string) {
       s,
     };
   }
-  if (!s.onlineOn || (app.gateway.name !== 'fake' && !s.gatewayAccountId)) {
+  if (
+    app.gateway.name === 'none' ||
+    !s.onlineOn ||
+    (app.gateway.name !== 'fake' && !s.gatewayAccountId)
+  ) {
     return { ok: false as const, reason: 'The school does not take fees online yet.', s };
   }
   return { ok: true as const, s };

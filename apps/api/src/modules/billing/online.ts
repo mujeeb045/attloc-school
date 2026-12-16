@@ -122,6 +122,13 @@ export function registerBillingOnline(app: FastifyInstance) {
     if (inv.status !== 'issued' || inv.kind === 'credit_note') {
       throw badRequest('This invoice is not waiting for payment.');
     }
+    if (app.gateway.name === 'none') {
+      throw new AppError(
+        409,
+        'not_available',
+        'Online payment is not set up yet. Please pay by bank transfer.',
+      );
+    }
     const g = await app.gateway.createOrder({
       amountPaise: inv.totalPaise,
       receipt: inv.invoiceNo,

@@ -124,7 +124,22 @@ export class RazorpayGateway implements PaymentGateway {
   }
 }
 
+/** Production without gateway keys: online payment is simply off (never the test one). */
+export class NoGateway implements PaymentGateway {
+  readonly name = 'none';
+  async createOrder(): Promise<GatewayOrder> {
+    throw new Error('Online payment is not set up.');
+  }
+  verifyPayment() {
+    return false;
+  }
+  readWebhook() {
+    return null;
+  }
+}
+
 export interface GatewaySettings {
+  NODE_ENV?: string;
   PAYMENT_GATEWAY?: string;
   RAZORPAY_KEY_ID?: string;
   RAZORPAY_KEY_SECRET?: string;
@@ -145,6 +160,8 @@ export function gatewayFrom(env: GatewaySettings, fakeSecret: string): PaymentGa
       webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
     });
   }
+  // The test gateway lets anyone "pay" without money: never in production.
+  if (env.NODE_ENV === 'production') return new NoGateway();
   return new FakeGateway(fakeSecret);
 }
 
