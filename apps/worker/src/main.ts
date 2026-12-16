@@ -1,5 +1,5 @@
 import { PgBoss } from 'pg-boss';
-import { createDb, createPool } from '@attloc/db';
+import { createDb, createPool, LocalFileStore, S3FileStore } from '@attloc/db';
 import { z } from 'zod';
 import { registerQueues } from './queues.js';
 
@@ -15,6 +15,10 @@ const env = z
     SELLER_STATE: z.string().default('Telangana'),
     /** Empty until Attloc is GST-registered: invoices then carry no GST. */
     SELLER_GSTIN: z.string().trim().default(''),
+    /** Same file storage as the API, so erased schools' files can be removed (FR-DAT-02). */
+    S3_BUCKET: z.string().default(''),
+    AWS_REGION: z.string().default('ap-south-1'),
+    FILE_DIR: z.string().default('../api/.files'),
   })
   .parse(process.env);
 
@@ -25,12 +29,18 @@ boss.on('error', (err) => log(`error ${err instanceof Error ? err.message : Stri
 
 await boss.start();
 const pool = createPool(env.PLATFORM_DATABASE_URL, 3);
-await registerQueues(boss, createDb(pool), log, {
-  name: env.SELLER_NAME,
-  address: env.SELLER_ADDRESS,
-  state: env.SELLER_STATE,
-  gstin: env.SELLER_GSTIN || null,
-});
+await registerQueues(
+  boss,
+  createDb(pool),
+  log,
+  {
+    name: env.SELLER_NAME,
+    address: env.SELLER_ADDRESS,
+    state: env.SELLER_STATE,
+    gstin: env.SELLER_GSTIN || null,
+  },
+  env.S3_BUCKET ? new S3FileStore(env.S3_BUCKET, env.AWS_REGION) : new LocalFileStore(env.FILE_DIR),
+);
 log('started');
 
 async function shutdown(): Promise<void> {

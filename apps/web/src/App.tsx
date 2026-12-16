@@ -7,6 +7,7 @@ import { LeaveRequestsPage } from './pages/Leave';
 import { MessagesPage } from './pages/Messages';
 import { PlanPage } from './pages/Plan';
 import { TestCheckout } from './pages/PayOnline';
+import { AuditLogPage, DataPrivacyPage } from './pages/DataPrivacy';
 import { InvitesPage, StopInvites } from './pages/Invites';
 import { OfficeDashboard } from './pages/Dashboard';
 import { PlatformPlans } from './pages/PlatformPlans';
@@ -66,6 +67,8 @@ function Shell({ children }: { children: React.ReactNode }) {
           {(isAdmin || roles.includes('accountant')) && (
             <NavLink to="/settings/invites">App invitations</NavLink>
           )}
+          {isAdmin && <NavLink to="/settings/data">Data and privacy</NavLink>}
+          {isAdmin && <NavLink to="/settings/audit-log">Audit log</NavLink>}
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           {me?.platformRole && <a href="/platform/plans">Super Admin</a>}
           <button className="link" onClick={() => void signOut()}>
@@ -455,6 +458,26 @@ export function App() {
           element={
             <Shell>
               <Staff canEdit={isAdmin} myMembershipId={membershipId} />
+            </Shell>
+          }
+        />
+      )}
+      {isAdmin && (
+        <Route
+          path="/settings/data"
+          element={
+            <Shell>
+              <DataPrivacyPage />
+            </Shell>
+          }
+        />
+      )}
+      {isAdmin && (
+        <Route
+          path="/settings/audit-log"
+          element={
+            <Shell>
+              <AuditLogPage />
             </Shell>
           }
         />

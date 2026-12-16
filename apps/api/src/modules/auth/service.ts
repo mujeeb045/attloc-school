@@ -441,6 +441,7 @@ export class AuthService {
         schoolId: school.id,
         schoolName: school.name,
         roles: schoolMembership.roles,
+        schoolStatus: school.status,
       })
       .from(schoolMembership)
       .innerJoin(school, eq(school.id, schoolMembership.schoolId))
@@ -448,7 +449,8 @@ export class AuthService {
         and(
           eq(schoolMembership.userId, userId),
           eq(schoolMembership.status, 'active'),
-          eq(school.status, 'active'),
+          // A school that asked to be deleted keeps working for its 7 days to cancel (FR-DAT-02).
+          inArray(school.status, ['active', 'deletion_requested']),
         ),
       )
       .orderBy(school.name);
