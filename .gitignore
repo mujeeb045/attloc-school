@@ -12,3 +12,6 @@ android/
 ios/
 *.tsbuildinfo
 .files/
+
+# Firebase app file: supplied by EAS (GOOGLE_SERVICES_JSON), never committed.
+google-services.json
