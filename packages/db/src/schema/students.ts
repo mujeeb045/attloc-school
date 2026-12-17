@@ -57,6 +57,8 @@ export const student = pgTable(
     leftOn: date('left_on'),
     leftReason: text('left_reason'),
     photoFileId: uuid('photo_file_id'),
+    /** Personal details erased on request (FR-DAT-04); fee records stay, without the name. */
+    erasedAt: timestamp('erased_at', { withTimezone: true }),
     ...auditColumns(),
   },
   (t) => [
@@ -182,6 +184,7 @@ export const guardian = pgTable(
     occupation: text('occupation'),
     aadhaarEncrypted: text('aadhaar_encrypted'),
     aadhaarLast4: text('aadhaar_last4'),
+    erasedAt: timestamp('erased_at', { withTimezone: true }),
     ...auditColumns(),
   },
   (t) => [

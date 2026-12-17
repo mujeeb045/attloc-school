@@ -113,6 +113,33 @@ export async function apiOpenFile(path: string): Promise<void> {
   else window.location.href = url;
 }
 
+/** POST and save the answer as a file (the school data export). */
+export async function apiDownload(path: string, body: unknown, fallbackName: string) {
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const school = currentSchool();
+  if (school) headers['x-school-id'] = school;
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers,
+    credentials: 'include',
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, data.error ?? 'error', data.message ?? 'Download failed.');
+  }
+  const name =
+    /filename="([^"]+)"/.exec(res.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export const errorText = (err: unknown) =>
   err instanceof ApiError
     ? err.message

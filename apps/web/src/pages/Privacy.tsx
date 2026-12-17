@@ -115,10 +115,7 @@ export function PrivacySettings({ info, onChange }: { info: ConsentInfo; onChang
       {saved && <div className="hint">{saved}</div>}
       {error && <div className="error">{error}</div>}
       <h2>Your information</h2>
-      <div>
-        To see a copy of your family&apos;s information, correct something, or have it deleted,
-        please ask the school office. The school answers these requests.
-      </div>
+      <DataRequests childList={info.children} />
       {info.notice && (
         <details>
           <summary>Read the privacy notice you agreed to</summary>
@@ -126,5 +123,110 @@ export function PrivacySettings({ info, onChange }: { info: ConsentInfo; onChang
         </details>
       )}
     </div>
+  );
+}
+
+interface MyRequest {
+  id: string;
+  kind: 'access' | 'correction' | 'erasure';
+  status: 'open' | 'done' | 'declined' | 'cancelled';
+  details: string | null;
+  response: string | null;
+  dueOn: string;
+  createdAt: string;
+  studentName: string | null;
+}
+
+const ASK: Record<MyRequest['kind'], string> = {
+  access: 'See a copy of what the school keeps',
+  correction: 'Correct something',
+  erasure: "Erase my child's details (after they leave the school)",
+};
+const STATE: Record<MyRequest['status'], string> = {
+  open: 'Waiting for the school',
+  done: 'Done',
+  declined: 'Declined',
+  cancelled: 'Cancelled',
+};
+
+/** Ask the school to show, correct or erase a child's details (FR-DAT-04, CR-02). */
+function DataRequests({ childList }: { childList: ConsentInfo['children'] }) {
+  const [list, setList] = useState<MyRequest[]>([]);
+  const [studentId, setStudentId] = useState(childList[0]?.studentId ?? '');
+  const [kind, setKind] = useState<MyRequest['kind']>('access');
+  const [details, setDetails] = useState('');
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState('');
+  const load = useCallback(() => {
+    api<{ requests: MyRequest[] }>('GET', '/v1/parent/data-requests').then(
+      (r) => setList(r.requests),
+      (e) => setError(errorText(e)),
+    );
+  }, []);
+  useEffect(load, [load]);
+  async function send() {
+    setError('');
+    setSent('');
+    try {
+      await api('POST', '/v1/parent/data-requests', { studentId, kind, details });
+      setDetails('');
+      setSent('Sent to the school. They answer within 30 days.');
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }
+  return (
+    <>
+      <p className="hint">
+        You can ask the school to show you what it keeps about your child, to correct it, or to
+        erase it. Fee receipts are kept by law, without the child&apos;s details.
+      </p>
+      {childList.length > 1 && (
+        <label>
+          Child
+          <select value={studentId} onChange={(e) => setStudentId(e.target.value)}>
+            {childList.map((c) => (
+              <option key={c.studentId} value={c.studentId}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      <label>
+        I would like to
+        <select value={kind} onChange={(e) => setKind(e.target.value as MyRequest['kind'])}>
+          {Object.entries(ASK).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {kind === 'correction' ? 'What is wrong, and what should it say?' : 'Anything to add?'}
+        <textarea value={details} onChange={(e) => setDetails(e.target.value)} />
+      </label>
+      {sent && <div className="notice">{sent}</div>}
+      {error && <div className="error">{error}</div>}
+      <button
+        className="secondary"
+        disabled={!studentId || (kind === 'correction' && !details.trim())}
+        onClick={() => void send()}
+      >
+        Send to the school
+      </button>
+      {list.length > 0 && (
+        <ul>
+          {list.map((r) => (
+            <li key={r.id}>
+              <strong>{ASK[r.kind]}</strong> for {r.studentName}: {STATE[r.status]}
+              {r.response && <div className="hint">School: {r.response}</div>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

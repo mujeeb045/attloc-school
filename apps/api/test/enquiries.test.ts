@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditLog, enquiry, eq, purgeOldEnquiries, schoolMembership } from '@attloc/db';
+import { and, auditLog, enquiry, eq, purgeOldEnquiries, schoolMembership } from '@attloc/db';
 import type { Auth } from '../src/auth.js';
 import { as, seedSchool, startHarness, type Harness } from './harness.js';
 
@@ -147,7 +147,10 @@ describe('admission enquiries (FR-STU-08, CHG-18)', () => {
     const left = await h.platform.select({ status: enquiry.status }).from(enquiry);
     expect(left.map((e) => e.status)).toEqual(['admitted']);
     expect(removed).toBeGreaterThan(0);
-    const [row] = await h.platform.select().from(auditLog).where(eq(auditLog.action, 'purge'));
+    const [row] = await h.platform
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'purge'), eq(auditLog.entity, 'enquiry')));
     expect(row!.changes).toMatchObject({ removed });
     expect(await purgeOldEnquiries(h.platform, '2026-06-01')).toBe(0);
   });

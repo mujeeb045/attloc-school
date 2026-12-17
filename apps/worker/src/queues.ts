@@ -11,6 +11,8 @@ import {
   sendQueuedPaid,
   LogPushSender,
   purgeOldEnquiries,
+  runDueDeletions,
+  type FileStore,
   queueFeeReminders,
   renewPlans,
   runDueRollovers,
@@ -35,6 +37,7 @@ export const QUEUES = {
   billing: 'billing.renewals',
   paid: 'messages.paid',
   invites: 'messages.app-invites',
+  deletions: 'retention.school-deletions',
 } as const;
 
 export async function registerQueues(
@@ -42,8 +45,20 @@ export async function registerQueues(
   db: Db,
   log: (msg: string) => void,
   seller: Seller,
+  files: FileStore,
 ): Promise<void> {
   await boss.createQueue(QUEUES.heartbeat);
+
+  // Schools that asked to be deleted and did not cancel within 7 days (FR-DAT-02).
+  await boss.createQueue(QUEUES.deletions);
+  await boss.work(QUEUES.deletions, async () => {
+    const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+    const n = await runDueDeletions(db, today, files, (e) =>
+      log(`file removal failed: ${String(e)}`),
+    );
+    if (n > 0) log(`schools erased: ${n}`);
+  });
+  await boss.schedule(QUEUES.deletions, '0 3 * * *', null, { tz: 'Asia/Kolkata' });
   await boss.work(QUEUES.heartbeat, async () => {
     log('heartbeat');
   });

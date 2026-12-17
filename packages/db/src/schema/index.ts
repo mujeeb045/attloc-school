@@ -19,3 +19,4 @@ export * from './privacy.js';
 export * from './credits.js';
 export * from './invites.js';
 export * from './online.js';
+export * from './data.js';

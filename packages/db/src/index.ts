@@ -17,6 +17,7 @@ export {
   lt,
   lte,
   ne,
+  type SQL,
 } from 'drizzle-orm';
 export { ensureLoginUser, type RuntimeRole } from './login-users.js';
 export { performRollover, runDueRollovers, undoRollover, UndoBlockedError } from './rollover.js';
@@ -63,3 +64,12 @@ export * from './providers.js';
 export * from './paid-messages.js';
 export * from './invites.js';
 export * from './gateway.js';
+export { LocalFileStore, MemoryFileStore, S3FileStore, type FileStore } from './files.js';
+export {
+  eraseSchool,
+  eraseStudent,
+  removeFiles,
+  runDueDeletions,
+  ERASED_NAME,
+  type Erased,
+} from './erasure.js';
