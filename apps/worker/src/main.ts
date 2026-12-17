@@ -1,5 +1,5 @@
 import { PgBoss } from 'pg-boss';
-import { createDb, createPool, LocalFileStore, S3FileStore } from '@attloc/db';
+import { createDb, createPool, LocalFileStore, pushSenderFrom, S3FileStore } from '@attloc/db';
 import { z } from 'zod';
 import { registerQueues } from './queues.js';
 
@@ -19,6 +19,8 @@ const env = z
     S3_BUCKET: z.string().default(''),
     AWS_REGION: z.string().default('ap-south-1'),
     FILE_DIR: z.string().default('../api/.files'),
+    /** Path to the Firebase service account key (.json) on the server; empty = log pushes. */
+    FIREBASE_SERVICE_ACCOUNT_FILE: z.string().default(''),
   })
   .parse(process.env);
 
@@ -40,6 +42,7 @@ await registerQueues(
     gstin: env.SELLER_GSTIN || null,
   },
   env.S3_BUCKET ? new S3FileStore(env.S3_BUCKET, env.AWS_REGION) : new LocalFileStore(env.FILE_DIR),
+  await pushSenderFrom(env, log),
 );
 log('started');
 

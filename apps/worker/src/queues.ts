@@ -13,6 +13,7 @@ import {
   purgeOldEnquiries,
   runDueDeletions,
   type FileStore,
+  type PushSender,
   queueFeeReminders,
   renewPlans,
   runDueRollovers,
@@ -46,6 +47,7 @@ export async function registerQueues(
   log: (msg: string) => void,
   seller: Seller,
   files: FileStore,
+  push?: PushSender,
 ): Promise<void> {
   await boss.createQueue(QUEUES.heartbeat);
 
@@ -105,9 +107,8 @@ export async function registerQueues(
   });
   await boss.schedule(QUEUES.lateFees, '45 0 * * *', null, { tz: 'Asia/Kolkata' });
 
-  // Push notices and alerts every minute (FR-NOT-10). Firebase replaces the log sender at
-  // WBS 1.5.1, once the Firebase project and its key exist.
-  const sender = new LogPushSender(log);
+  // Push notices and alerts every minute (FR-NOT-10): Firebase when its key is set, else a log.
+  const sender = push ?? new LogPushSender(log);
   await boss.createQueue(QUEUES.push);
   await boss.work(QUEUES.push, async () => {
     // Up to 500 at a time; keep going while full batches come back.
