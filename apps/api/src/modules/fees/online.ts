@@ -284,6 +284,7 @@ export function registerOnlinePayments(app: FastifyInstance) {
       receipt: `fees-${id.slice(0, 8)}-${Date.now()}`,
       notes: { schoolId: auth.schoolId, studentId: id },
       accountId: prepared.accountId,
+      transferPaise: prepared.amountPaise,
     });
     const order = await inSchool(app, req, async (tx) => {
       const [o] = await tx
