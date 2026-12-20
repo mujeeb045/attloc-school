@@ -53,6 +53,7 @@ export {
   isPro,
   countedStudents,
   startTrial,
+  TRIAL_CREDITS,
   TRIAL_DAYS,
   TRIAL_PLAN,
   type CurrentPlan,
