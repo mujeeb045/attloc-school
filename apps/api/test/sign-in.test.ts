@@ -450,6 +450,9 @@ describe('school registration (FR-ACC-01)', () => {
     const plan = (await get('/billing/plan', headers)).json();
     expect(plan.current).toMatchObject({ code: 'pro_300', status: 'trial', isPro: true });
     expect(plan.plans.map((p: { code: string }) => p.code)).toContain('free');
+    // With 50 free message credits that end with the trial.
+    const credits = (await get('/billing/credits', headers)).json();
+    expect(credits.lots).toMatchObject([{ kind: 'grant', credits: 50, note: 'Trial credits' }]);
 
     // One trial per mobile: a second school from the same number starts on Free.
     h.advance(31 * SEC);

@@ -737,6 +737,7 @@ export function RecordPayment() {
 
 interface ReceiptData {
   id: string;
+  paymentId: string;
   displayNo: string;
   status: string;
   schoolName: string;
@@ -757,6 +758,7 @@ interface ReceiptData {
   receivedFrom: string | null;
   yearLabel: string;
   lines: { label: string; amountPaise: number }[];
+  refunds: { id: string; amountPaise: number; mode: string; reason: string; refundedOn: string }[];
 }
 
 /** A printable receipt (FR-FEE-07). The browser's print saves it as PDF. */
@@ -772,10 +774,12 @@ export function Receipt({
   const [r, setR] = useState<ReceiptData | null>(null);
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const load = () =>
     api<ReceiptData>('GET', `${path}/${id}`)
       .then(setR)
       .catch((err) => setError(errorText(err)));
+  useEffect(() => {
+    void load();
   }, [id, path]);
 
   if (!r) return <div className="card">{error || 'Loading…'}</div>;
@@ -874,9 +878,109 @@ export function Receipt({
           Paid by {MODE[r.mode]}
           {r.reference ? `, reference ${r.reference}` : ''}.
         </div>
+        {(r.refunds ?? []).length > 0 && (
+          <div>
+            <strong>Refunded</strong>
+            <ul>
+              {r.refunds.map((x) => (
+                <li key={x.id}>
+                  {rupees(x.amountPaise)} on {formatDate(x.refundedOn)} by {MODE[x.mode]}:{' '}
+                  {x.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="hint">This is a computer-generated receipt from Attloc.</div>
       </div>
+      {!asParent && r.status === 'issued' && (
+        <RefundForm
+          paymentId={r.paymentId}
+          left={r.amountPaise - (r.refunds ?? []).reduce((a, x) => a + x.amountPaise, 0)}
+          onDone={() => void load()}
+        />
+      )}
     </>
+  );
+}
+
+/** Record money given back against this receipt (FR-FEE-12). */
+function RefundForm({
+  paymentId,
+  left,
+  onDone,
+}: {
+  paymentId: string;
+  left: number;
+  onDone: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState('');
+  const [mode, setMode] = useState('cash');
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  if (left <= 0) return null;
+  async function save() {
+    setError('');
+    const amountPaise = toPaise(amount);
+    if (!amountPaise) return setError('Enter the amount refunded.');
+    try {
+      await api('POST', `/v1/payments/${paymentId}/refund`, { amountPaise, mode, reason });
+      setOpen(false);
+      setAmount('');
+      setReason('');
+      onDone();
+    } catch (err) {
+      setError(errorText(err));
+    }
+  }
+  return (
+    <div className="card no-print">
+      {!open ? (
+        <button className="secondary" onClick={() => setOpen(true)}>
+          Record a refund
+        </button>
+      ) : (
+        <>
+          <h2>Record a refund</h2>
+          <div className="hint">
+            Up to {rupees(left)}. The receipt stays as it is; the refund is shown on it and the
+            amount is added back to what the student owes.
+          </div>
+          <div className="field">
+            <label htmlFor="refund-amount">Amount (₹)</label>
+            <input id="refund-amount" value={amount} onChange={(e) => setAmount(e.target.value)} />
+          </div>
+          <div className="field">
+            <label htmlFor="refund-mode">Paid back by</label>
+            <select id="refund-mode" value={mode} onChange={(e) => setMode(e.target.value)}>
+              {Object.entries(MODE).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="refund-reason">Reason</label>
+            <input id="refund-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </div>
+          {error && <div className="error">{error}</div>}
+          <div className="actions" style={{ justifyContent: 'flex-start', gap: 12 }}>
+            <button
+              className="primary"
+              disabled={reason.trim().length < 3}
+              onClick={() => void save()}
+            >
+              Save refund
+            </button>
+            <button className="secondary" onClick={() => setOpen(false)}>
+              Back
+            </button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }
 
