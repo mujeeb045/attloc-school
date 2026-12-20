@@ -150,6 +150,8 @@ describe('fee heads and structures (FR-FEE-01, 02, 03)', () => {
 describe('payments, receipts and cancelling (FR-FEE-05 to 08, AC-S2, AC-S7)', () => {
   let paymentId: string;
   let receiptId: string;
+  let secondPaymentId: string;
+  let secondReceiptId: string;
 
   it('records cash against the oldest due and issues receipt 000001 (AC-S2)', async () => {
     const res = await call(accountant, 'POST', '/payments', {
@@ -200,6 +202,8 @@ describe('payments, receipts and cancelling (FR-FEE-05 to 08, AC-S2, AC-S7)', ()
       reference: 'UPI123',
     });
     expect(res.json().receiptNo).toBe('2026-27/000002');
+    secondPaymentId = res.json().paymentId;
+    secondReceiptId = res.json().receiptId;
     const f = await fees(asha);
     expect(f.dues.map((d: { status: string }) => d.status)).toEqual(['paid', 'part_paid']);
   });
@@ -244,6 +248,39 @@ describe('payments, receipts and cancelling (FR-FEE-05 to 08, AC-S2, AC-S7)', ()
     expect(
       (await call(accountant, 'POST', `/payments/${paymentId}/cancel`, { reason: 'again' }))
         .statusCode,
+    ).toBe(400);
+  });
+
+  it('refunds part of a payment against its receipt, reopening the latest due (FR-FEE-12)', async () => {
+    const res = await call(accountant, 'POST', `/payments/${secondPaymentId}/refund`, {
+      amountPaise: 300_000,
+      mode: 'bank_transfer',
+      reason: 'Transport not used in May',
+    });
+    expect(res.statusCode).toBe(201);
+    const f = res.json().fees;
+    expect(f.balancePaise).toBe(1_800_000);
+    expect(f.ledger.at(-1)).toMatchObject({ entryType: 'refund', debitPaise: 300_000 });
+    // What the payment paid opens up again.
+    expect(f.dues.map((d: { status: string }) => d.status)).toEqual(['part_paid', 'open']);
+    const r = (await call(accountant, 'GET', `/receipts/${secondReceiptId}`)).json();
+    expect(r.status).toBe('issued');
+    expect(r.refunds).toMatchObject([{ amountPaise: 300_000, mode: 'bank_transfer' }]);
+    const tooMuch = await call(accountant, 'POST', `/payments/${secondPaymentId}/refund`, {
+      amountPaise: 700_000,
+      mode: 'cash',
+      reason: 'More back',
+    });
+    expect(tooMuch.statusCode).toBe(400);
+    expect(tooMuch.json().message).toContain('₹6,000');
+    expect(
+      (
+        await call(accountant, 'POST', `/payments/${paymentId}/refund`, {
+          amountPaise: 100,
+          mode: 'cash',
+          reason: 'Cancelled one',
+        })
+      ).statusCode,
     ).toBe(400);
   });
 

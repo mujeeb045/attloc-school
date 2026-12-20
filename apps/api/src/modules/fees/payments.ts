@@ -22,6 +22,7 @@ import {
   postLedger,
   receipt,
   receiptCounter,
+  refund,
   school,
   schoolClass,
   section,
@@ -276,6 +277,17 @@ export async function receiptView(tx: Tx, receiptId: string) {
     sectionName: place?.sectionName ?? null,
     receivedFrom: payer?.name ?? null,
     lines,
+    refunds: await tx
+      .select({
+        id: refund.id,
+        amountPaise: refund.amountPaise,
+        mode: refund.mode,
+        reason: refund.reason,
+        refundedOn: refund.refundedOn,
+      })
+      .from(refund)
+      .where(eq(refund.paymentId, r.paymentId))
+      .orderBy(asc(refund.refundedOn)),
   };
 }
 
@@ -478,6 +490,97 @@ export function registerPayments(app: FastifyInstance) {
       await audit(tx, req, 'cancel', 'payment', id, { reason, receipt: rec?.displayNo });
       return studentFees(tx, pay.studentId);
     });
+  });
+
+  /**
+   * Refund part or all of a payment (FR-FEE-12), for example when a child leaves mid-term.
+   * The receipt stays as it is; the refund is recorded against it, the ledger gets a debit,
+   * and the dues the payment had paid open up again, the latest due first. Money returned
+   * through the payment gateway is returned there; this records it in the school's books.
+   */
+  app.post('/payments/:id/refund', { preHandler: OFFICE }, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const input = z
+      .object({
+        amountPaise: z.number().int().positive(),
+        mode: z.enum(['cash', 'cheque', 'upi', 'bank_transfer', 'online']),
+        reason: z.string().trim().min(3).max(200),
+        refundedOn: isoDate.optional(),
+      })
+      .parse(req.body);
+    const out = await inSchool(app, req, async (tx) => {
+      const { schoolId, userId } = authOf(req);
+      const refundedOn = input.refundedOn ?? todayIst();
+      if (refundedOn > todayIst()) throw badRequest('The refund date cannot be in the future.');
+      const [pay] = await tx.select().from(payment).where(eq(payment.id, id)).for('update');
+      if (!pay) throw notFound('Payment');
+      if (pay.status === 'cancelled') throw badRequest('This receipt is cancelled.');
+      if (refundedOn < pay.paidOn) throw badRequest('The refund cannot be before the payment.');
+      const [done] = await tx
+        .select({ total: sql<number>`coalesce(sum(${refund.amountPaise}), 0)::int` })
+        .from(refund)
+        .where(eq(refund.paymentId, id));
+      const left = pay.amountPaise - (done?.total ?? 0);
+      if (input.amountPaise > left) {
+        throw badRequest(`At most ${formatRupees(left)} of this payment can still be refunded.`);
+      }
+      const [row] = await tx
+        .insert(refund)
+        .values({
+          schoolId,
+          paymentId: id,
+          amountPaise: input.amountPaise,
+          mode: input.mode,
+          reason: input.reason,
+          refundedOn,
+          ...stamp(req, 'create'),
+        })
+        .returning();
+      // Open up the dues this payment paid, latest due first.
+      const allocated = await tx
+        .select({ dueId: paymentAllocation.studentDueId, amount: paymentAllocation.amountPaise })
+        .from(paymentAllocation)
+        .innerJoin(studentDue, eq(studentDue.id, paymentAllocation.studentDueId))
+        .where(eq(paymentAllocation.paymentId, id))
+        .orderBy(desc(studentDue.dueOn));
+      let toOpen = input.amountPaise;
+      for (const a of allocated) {
+        if (toOpen <= 0) break;
+        const [due] = await tx
+          .select()
+          .from(studentDue)
+          .where(eq(studentDue.id, a.dueId))
+          .for('update');
+        const take = Math.min(toOpen, a.amount, due!.paidPaise);
+        if (take <= 0) continue;
+        await setDue(tx, due!, { paidPaise: due!.paidPaise - take });
+        toOpen -= take;
+      }
+      const [rec] = await tx.select().from(receipt).where(eq(receipt.paymentId, id));
+      const [original] = await tx
+        .select({ academicYearId: ledgerEntry.academicYearId })
+        .from(ledgerEntry)
+        .where(and(eq(ledgerEntry.sourceTable, 'payment'), eq(ledgerEntry.sourceId, id)));
+      await postLedger(tx, {
+        schoolId,
+        studentId: pay.studentId,
+        academicYearId: original?.academicYearId ?? rec!.academicYearId,
+        entryType: 'refund',
+        debitPaise: input.amountPaise,
+        sourceTable: 'refund',
+        sourceId: row!.id,
+        narration: `Refund against receipt ${rec?.displayNo ?? ''}: ${input.reason}`,
+        postedOn: refundedOn,
+        postedBy: userId,
+      });
+      await audit(tx, req, 'create', 'refund', row!.id, {
+        amountPaise: input.amountPaise,
+        mode: input.mode,
+        receipt: rec?.displayNo,
+      });
+      return { refund: row, fees: await studentFees(tx, pay.studentId) };
+    });
+    return reply.code(201).send(out);
   });
 
   app.get('/receipts/:id', { preHandler: OFFICE }, async (req) => {
