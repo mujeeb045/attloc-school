@@ -80,6 +80,11 @@ export function OnlineFeeSettings() {
           </label>
         ))}
       </div>
+      <p className="hint">
+        When the school pays the charges, they are kept back from the money paid into the
+        school&apos;s account (UPI free, cards and net banking about 2%). The receipt and the
+        student&apos;s dues always show the full fee.
+      </p>
       {s.gateway !== 'fake' && (
         <div className="field" style={{ marginTop: 8 }}>
           <label htmlFor="gw-account">School&apos;s payment account id (from Attloc)</label>
@@ -109,6 +114,7 @@ interface Order {
   error: string | null;
   amountPaise: number;
   convenienceFeePaise: number;
+  gatewayFeePaise: number;
   totalPaise: number;
   method: string;
   gatewayPaymentId: string | null;
@@ -142,6 +148,7 @@ export function OnlinePaymentsCheck() {
                 <th>Way</th>
                 <th style={{ textAlign: 'right' }}>Fees</th>
                 <th style={{ textAlign: 'right' }}>Charges paid by parent</th>
+                <th style={{ textAlign: 'right' }}>Charges paid by school</th>
                 <th>Status</th>
                 <th>Receipt</th>
               </tr>
@@ -155,6 +162,9 @@ export function OnlinePaymentsCheck() {
                   <td style={{ textAlign: 'right' }}>{formatRupees(o.amountPaise)}</td>
                   <td style={{ textAlign: 'right' }}>
                     {o.convenienceFeePaise ? formatRupees(o.convenienceFeePaise) : ''}
+                  </td>
+                  <td style={{ textAlign: 'right' }}>
+                    {o.gatewayFeePaise ? formatRupees(o.gatewayFeePaise) : ''}
                   </td>
                   <td>
                     {o.status === 'paid' ? (

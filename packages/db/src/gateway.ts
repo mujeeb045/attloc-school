@@ -190,3 +190,18 @@ export function convenienceFee(
   if (bearer === 'parents_cards_only' && method === 'upi') return 0;
   return Math.round((amountPaise * GATEWAY_RATE_BPS[method]) / 10_000);
 }
+
+/**
+ * The gateway charge on fees the school covers (fee bearer 'school', or a method the school
+ * doesn't pass on). Razorpay takes its charge from Attloc's account, so Attloc keeps this
+ * much back from the transfer to the school (Mujeeb, 20 Dec 2026).
+ */
+export function schoolGatewayCharge(
+  amountPaise: number,
+  method: keyof typeof GATEWAY_RATE_BPS,
+  bearer: 'school' | 'parents' | 'parents_cards_only',
+): number {
+  return (
+    convenienceFee(amountPaise, method, 'parents') - convenienceFee(amountPaise, method, bearer)
+  );
+}

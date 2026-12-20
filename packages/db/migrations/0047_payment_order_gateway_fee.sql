@@ -1,0 +1,1 @@
+ALTER TABLE "payment_order" ADD COLUMN "gateway_fee_paise" bigint DEFAULT 0 NOT NULL;

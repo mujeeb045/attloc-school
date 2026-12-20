@@ -5,6 +5,7 @@ import {
   auditLog,
   billingPayment,
   convenienceFee,
+  schoolGatewayCharge,
   currentPlan,
   desc,
   eq,
@@ -191,6 +192,7 @@ export function registerOnlinePayments(app: FastifyInstance) {
           error: paymentOrder.error,
           amountPaise: paymentOrder.amountPaise,
           convenienceFeePaise: paymentOrder.convenienceFeePaise,
+          gatewayFeePaise: paymentOrder.gatewayFeePaise,
           totalPaise: paymentOrder.totalPaise,
           method: paymentOrder.method,
           gatewayPaymentId: paymentOrder.gatewayPaymentId,
@@ -276,7 +278,8 @@ export function registerOnlinePayments(app: FastifyInstance) {
       const amountPaise = allocations.reduce((t, x) => t + x.amountPaise, 0);
       if (amountPaise <= 0) throw badRequest('Nothing to pay.');
       const fee = convenienceFee(amountPaise, input.method, a.s.feeBearer);
-      return { allocations, amountPaise, fee, accountId: a.s.gatewayAccountId };
+      const charge = schoolGatewayCharge(amountPaise, input.method, a.s.feeBearer);
+      return { allocations, amountPaise, fee, charge, accountId: a.s.gatewayAccountId };
     });
     const total = prepared.amountPaise + prepared.fee;
     const g = await app.gateway.createOrder({
@@ -284,7 +287,7 @@ export function registerOnlinePayments(app: FastifyInstance) {
       receipt: `fees-${id.slice(0, 8)}-${Date.now()}`,
       notes: { schoolId: auth.schoolId, studentId: id },
       accountId: prepared.accountId,
-      transferPaise: prepared.amountPaise,
+      transferPaise: prepared.amountPaise - prepared.charge,
     });
     const order = await inSchool(app, req, async (tx) => {
       const [o] = await tx
@@ -296,6 +299,7 @@ export function registerOnlinePayments(app: FastifyInstance) {
           allocations: prepared.allocations,
           amountPaise: prepared.amountPaise,
           convenienceFeePaise: prepared.fee,
+          gatewayFeePaise: prepared.charge,
           totalPaise: total,
           method: input.method,
           gateway: app.gateway.name,

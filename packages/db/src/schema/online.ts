@@ -63,6 +63,8 @@ export const paymentOrder = pgTable(
       .$type<{ studentDueId: string; amountPaise: number }[]>(),
     amountPaise: paise('amount_paise').notNull(),
     convenienceFeePaise: paise('convenience_fee_paise').notNull().default(0),
+    /** Gateway charge the school covers: kept back from the transfer to the school. */
+    gatewayFeePaise: paise('gateway_fee_paise').notNull().default(0),
     totalPaise: paise('total_paise').notNull(),
     method: payMethod('method').notNull(),
     gateway: text('gateway').notNull(),
