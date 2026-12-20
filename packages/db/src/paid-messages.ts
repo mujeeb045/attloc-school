@@ -28,6 +28,14 @@ export const TEMPLATES: Record<string, string> = {
   app_invite: 'attloc_app_invite',
 };
 
+/**
+ * Every template ends with this line, because Attloc's one shared number serves all schools
+ * and nobody reads replies there (Mujeeb, 20 Dec 2026): "This number does not take replies.
+ * To contact {{1}}, call {{4}}." Variable 4 is the school's phone from its settings. Full
+ * wording to submit to Meta and DLT: docs/message-templates.md.
+ */
+export const NO_REPLY_FALLBACK = 'the school office';
+
 /** How long a push message may sit unread before its WhatsApp copy goes (CHG-03). */
 export const FALLBACK_AFTER_MINUTES = 10;
 
@@ -85,19 +93,22 @@ export async function sendQueuedPaid(
     .limit(opts.limit ?? 200);
   const plans = new Map<string, boolean>();
   const names = new Map<string, string>();
+  const phones = new Map<string, string>();
   for (const m of queued) {
     if (!plans.has(m.schoolId)) {
       const p = await currentPlan(db, m.schoolId, day);
       plans.set(m.schoolId, p.isPro);
       const [s] = await db
-        .select({ name: school.name })
+        .select({ name: school.name, phone: school.phone })
         .from(school)
         .where(eq(school.id, m.schoolId));
       names.set(m.schoolId, s?.name ?? 'School');
+      phones.set(m.schoolId, s?.phone?.trim() || NO_REPLY_FALLBACK);
     }
     await sendOne(db, providers, m, {
       pro: plans.get(m.schoolId)!,
       schoolName: names.get(m.schoolId)!,
+      schoolPhone: phones.get(m.schoolId)!,
       today: day,
     });
   }
@@ -108,7 +119,7 @@ async function sendOne(
   db: Db,
   providers: MessageProviders,
   m: Paid,
-  ctx: { pro: boolean; schoolName: string; today: string },
+  ctx: { pro: boolean; schoolName: string; schoolPhone: string; today: string },
 ) {
   // App invitations are Attloc's own messages: every plan, no credits, sent before the
   // parent has signed in (so before any in-app consent); the stop link opts them out.
@@ -158,6 +169,7 @@ async function sendOne(
     templateText(ctx.schoolName, 60),
     templateText(m.title, 120),
     templateText(m.body, channel === 'sms' ? 120 : 900),
+    templateText(ctx.schoolPhone, 40),
   ];
   return finish(
     db,
