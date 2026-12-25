@@ -1,0 +1,17 @@
+{
+  "name": "@attloc/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test --trace off",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@attloc/db": "workspace:*"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "tsx": "^4.23.16"
+  }
+}
