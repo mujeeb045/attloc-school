@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   and,
   convenienceFee,
+  schoolGatewayCharge,
   eq,
   guardian,
   message,
@@ -144,6 +145,11 @@ describe('online fee payment (FR-FEE-10/11, CHG-19)', () => {
     expect(convenienceFee(1_000_000, 'upi', 'parents_cards_only')).toBe(0);
     expect(convenienceFee(1_000_000, 'card', 'parents_cards_only')).toBe(20_000);
     expect(convenienceFee(1_000_000, 'card', 'school')).toBe(0);
+    // What the school covers is kept back from its transfer instead.
+    expect(schoolGatewayCharge(1_000_000, 'card', 'school')).toBe(20_000);
+    expect(schoolGatewayCharge(1_000_000, 'upi', 'school')).toBe(0);
+    expect(schoolGatewayCharge(1_000_000, 'card', 'parents_cards_only')).toBe(0);
+    expect(schoolGatewayCharge(1_000_000, 'card', 'parents')).toBe(0);
   });
 
   it('records the payment once, with receipt and confirmation, after a good signature', async () => {
@@ -203,6 +209,7 @@ describe('online fee payment (FR-FEE-10/11, CHG-19)', () => {
       status: 'paid',
       studentName: 'Nikhil',
       totalPaise: 1_020_000,
+      gatewayFeePaise: 0,
     });
   });
 

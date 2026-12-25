@@ -22,6 +22,11 @@ export interface PaymentGateway {
     notes: Record<string, string>;
     /** The school's own account at the gateway: the money is routed there. */
     accountId: string | null;
+    /**
+     * How much of the order goes on to the school's account. Defaults to the whole amount; a
+     * convenience fee the parent pays stays with Attloc to cover the gateway's charge.
+     */
+    transferPaise?: number;
   }): Promise<GatewayOrder>;
   /** The checkout's success callback: is this signature really from the gateway? */
   verifyPayment(p: { orderId: string; paymentId: string; signature: string }): boolean;
@@ -63,18 +68,23 @@ export class FakeGateway implements PaymentGateway {
 
 /**
  * Razorpay (https://razorpay.com/docs/api/orders/). Money is routed to the school's linked
- * account with Route transfers. Not yet tried against the live API: check in test mode once
- * the account exists (WBS 1.5.4).
+ * account with Route transfers. Without a webhook secret (test mode before the server is
+ * live) webhooks are refused and the checkout's signed callback alone confirms payments.
+ * `pnpm --filter @attloc/api razorpay:check` tries the keys against Razorpay's test API.
  */
 export class RazorpayGateway implements PaymentGateway {
   readonly name = 'razorpay';
-  constructor(private readonly cfg: { keyId: string; keySecret: string; webhookSecret: string }) {}
+  constructor(
+    private readonly cfg: { keyId: string; keySecret: string; webhookSecret: string | null },
+  ) {}
   async createOrder(p: {
     amountPaise: number;
     receipt: string;
     notes: Record<string, string>;
     accountId: string | null;
+    transferPaise?: number;
   }): Promise<GatewayOrder> {
+    const transfer = Math.min(p.transferPaise ?? p.amountPaise, p.amountPaise);
     const res = await fetch('https://api.razorpay.com/v1/orders', {
       method: 'POST',
       headers: {
@@ -87,7 +97,7 @@ export class RazorpayGateway implements PaymentGateway {
         receipt: p.receipt.slice(0, 40),
         notes: p.notes,
         ...(p.accountId
-          ? { transfers: [{ account: p.accountId, amount: p.amountPaise, currency: 'INR' }] }
+          ? { transfers: [{ account: p.accountId, amount: transfer, currency: 'INR' }] }
           : {}),
       }),
     });
@@ -109,6 +119,7 @@ export class RazorpayGateway implements PaymentGateway {
     return same(hmac(this.cfg.keySecret, `${p.orderId}|${p.paymentId}`), p.signature);
   }
   readWebhook(rawBody: string, signature: string) {
+    if (!this.cfg.webhookSecret) return null;
     if (!same(hmac(this.cfg.webhookSecret, rawBody), signature)) return null;
     const e = JSON.parse(rawBody) as {
       event?: string;
@@ -146,18 +157,16 @@ export interface GatewaySettings {
   RAZORPAY_WEBHOOK_SECRET?: string;
 }
 
-/** The gateway the server settings choose; the test gateway unless Razorpay keys are set. */
+/**
+ * The gateway the server settings choose: Razorpay when PAYMENT_GATEWAY=razorpay and both keys
+ * are set (the webhook secret is optional), else the test gateway (never in production).
+ */
 export function gatewayFrom(env: GatewaySettings, fakeSecret: string): PaymentGateway {
-  if (
-    env.PAYMENT_GATEWAY === 'razorpay' &&
-    env.RAZORPAY_KEY_ID &&
-    env.RAZORPAY_KEY_SECRET &&
-    env.RAZORPAY_WEBHOOK_SECRET
-  ) {
+  if (env.PAYMENT_GATEWAY === 'razorpay' && env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET) {
     return new RazorpayGateway({
       keyId: env.RAZORPAY_KEY_ID,
       keySecret: env.RAZORPAY_KEY_SECRET,
-      webhookSecret: env.RAZORPAY_WEBHOOK_SECRET,
+      webhookSecret: env.RAZORPAY_WEBHOOK_SECRET || null,
     });
   }
   // The test gateway lets anyone "pay" without money: never in production.
@@ -180,4 +189,19 @@ export function convenienceFee(
   if (bearer === 'school') return 0;
   if (bearer === 'parents_cards_only' && method === 'upi') return 0;
   return Math.round((amountPaise * GATEWAY_RATE_BPS[method]) / 10_000);
+}
+
+/**
+ * The gateway charge on fees the school covers (fee bearer 'school', or a method the school
+ * doesn't pass on). Razorpay takes its charge from Attloc's account, so Attloc keeps this
+ * much back from the transfer to the school (Mujeeb, 20 Dec 2026).
+ */
+export function schoolGatewayCharge(
+  amountPaise: number,
+  method: keyof typeof GATEWAY_RATE_BPS,
+  bearer: 'school' | 'parents' | 'parents_cards_only',
+): number {
+  return (
+    convenienceFee(amountPaise, method, 'parents') - convenienceFee(amountPaise, method, bearer)
+  );
 }

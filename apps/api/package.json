@@ -8,7 +8,8 @@
     "start": "node dist/server.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "razorpay:check": "tsx --conditions=development src/razorpay-check.ts"
   },
   "dependencies": {
     "@attloc/db": "workspace:*",

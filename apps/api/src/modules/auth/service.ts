@@ -315,7 +315,36 @@ export class AuthService {
       throw new AppError(401, 'new_device', 'This is a new device. Sign in with an OTP first.');
     }
 
-    if (!(await verifyCredential(user.credentialHash, secret))) {
+    await this.checkSecret(user, secret, caller);
+    return this.createSession(user.id, device, caller);
+  }
+
+  /**
+   * Re-confirm the signed-in person with their PIN or password, e.g. before an online payment
+   * on a phone with no screen lock (CHG-14). Same tries and lockout as sign-in.
+   */
+  async confirmCredential(userId: string, secret: string, caller: Caller): Promise<void> {
+    const [user] = await this.db.select().from(userAccount).where(eq(userAccount.id, userId));
+    if (!user?.credentialHash) throw wrongSecret();
+    const now = this.now();
+    if (user.lockedUntil && user.lockedUntil > now) throw lockedError(user.lockedUntil, now);
+    try {
+      await this.checkSecret(user, secret, caller);
+    } catch (err) {
+      if (err instanceof AppError && err.code === 'wrong_credentials') {
+        throw new AppError(401, 'wrong_credentials', 'That PIN or password is wrong.');
+      }
+      throw err;
+    }
+  }
+
+  private async checkSecret(
+    user: typeof userAccount.$inferSelect,
+    secret: string,
+    caller: Caller,
+  ): Promise<void> {
+    const now = this.now();
+    if (!(await verifyCredential(user.credentialHash!, secret))) {
       const failures = user.failedAttempts + 1;
       const lock = failures >= LOCK_AFTER_FAILURES;
       const lockedUntil = lock ? new Date(now.getTime() + LOCK_MINUTES * MIN_MS) : null;
@@ -339,7 +368,6 @@ export class AuthService {
       .update(userAccount)
       .set({ failedAttempts: 0, lockedUntil: null })
       .where(eq(userAccount.id, user.id));
-    return this.createSession(user.id, device, caller);
   }
 
   /** Change PIN or password while signed in; other devices are signed out. */

@@ -1,3 +1,5 @@
 pnpm-lock.yaml
 packages/db/migrations/meta/
 dist/
+test-results/
+playwright-report/

@@ -300,6 +300,15 @@ describe('returning users', () => {
     expect(ok.statusCode).toBe(200);
     expect((await post('/auth/start', { mobile, ...web })).json()).toEqual({ next: 'pin' });
   });
+
+  it('re-confirms the signed-in person with their PIN before paying', async () => {
+    const s = await post('/auth/sign-in', { mobile, secret: PIN, ...web });
+    expect((await post('/auth/confirm', { secret: '000000' }, cookieOf(s))).statusCode).toBe(401);
+    expect((await post('/auth/confirm', { secret: PIN }, cookieOf(s))).json()).toEqual({
+      confirmed: true,
+    });
+    expect((await post('/auth/confirm', { secret: PIN })).statusCode).toBe(401);
+  });
 });
 
 describe('OTP safety', () => {

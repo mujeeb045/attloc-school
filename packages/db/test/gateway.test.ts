@@ -20,6 +20,46 @@ describe('payment gateway choice', () => {
     ).toBeInstanceOf(RazorpayGateway);
   });
 
+  it('runs Razorpay without a webhook secret (test mode), refusing webhooks', () => {
+    const g = gatewayFrom(
+      { PAYMENT_GATEWAY: 'razorpay', RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 's' },
+      's',
+    );
+    expect(g).toBeInstanceOf(RazorpayGateway);
+    expect(g.readWebhook('{}', 'anything')).toBeNull();
+    // Keys alone never switch it on: tests and dev keep the test gateway.
+    expect(
+      gatewayFrom({ RAZORPAY_KEY_ID: 'rzp_test_x', RAZORPAY_KEY_SECRET: 's' }, 's'),
+    ).toBeInstanceOf(FakeGateway);
+  });
+
+  it('routes only the fees to the school, not the convenience fee', async () => {
+    const sent: { url: string; body: unknown }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ id: 'order_T1' }), { status: 200 });
+    }) as typeof fetch;
+    try {
+      const g = new RazorpayGateway({ keyId: 'rzp_test_x', keySecret: 's', webhookSecret: null });
+      const o = await g.createOrder({
+        amountPaise: 10_200,
+        receipt: 'r',
+        notes: {},
+        accountId: 'acc_School',
+        transferPaise: 10_000,
+      });
+      expect(o.orderId).toBe('order_T1');
+      expect(sent[0]?.url).toBe('https://api.razorpay.com/v1/orders');
+      expect(sent[0]?.body).toMatchObject({
+        amount: 10_200,
+        transfers: [{ account: 'acc_School', amount: 10_000, currency: 'INR' }],
+      });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('checks Razorpay signatures', () => {
     const g = new RazorpayGateway({ keyId: 'k', keySecret: 'secret', webhookSecret: 'w' });
     const fake = new FakeGateway('secret');

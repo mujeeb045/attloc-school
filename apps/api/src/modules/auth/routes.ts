@@ -155,6 +155,14 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
       return { signedOut: await service.signOutOthers(s.userId, s.sessionId) };
     });
 
+    /** Re-confirm it is you (PIN or password) before a sensitive step such as paying. */
+    app.post('/auth/confirm', async (req) => {
+      const s = requireSession(req);
+      const body = z.object({ secret: z.string().min(1).max(200) }).parse(req.body);
+      await service.confirmCredential(s.userId, body.secret, caller(req));
+      return { confirmed: true };
+    });
+
     /** The Android app sends its push token after sign-in and whenever it changes. */
     app.put('/auth/push-token', async (req) => {
       const s = requireSession(req);

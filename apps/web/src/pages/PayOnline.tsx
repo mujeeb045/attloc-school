@@ -45,6 +45,7 @@ export function openGatewayCheckout(
   checkout: Record<string, string | number>,
   totalPaise: number,
   onPaid: (p: { id: string; signature: string }) => void,
+  opts: { method?: Method; onClose?: () => void } = {},
 ) {
   const run = () =>
     new window.Razorpay!({
@@ -53,6 +54,10 @@ export function openGatewayCheckout(
       amount: totalPaise,
       currency: 'INR',
       name: 'Attloc',
+      // The charges shown were worked out for this way of paying, so open on it.
+      ...(opts.method ? { prefill: { method: opts.method } } : {}),
+      theme: { color: '#0B6E99' },
+      modal: { ondismiss: () => opts.onClose?.() },
       handler: (r: { razorpay_payment_id: string; razorpay_signature: string }) =>
         onPaid({ id: r.razorpay_payment_id, signature: r.razorpay_signature }),
     }).open();
@@ -60,6 +65,7 @@ export function openGatewayCheckout(
   const tag = document.createElement('script');
   tag.src = 'https://checkout.razorpay.com/v1/checkout.js';
   tag.onload = run;
+  tag.onerror = () => opts.onClose?.();
   document.body.appendChild(tag);
 }
 
@@ -99,14 +105,24 @@ export function PayOnline({ studentId }: { studentId: string }) {
         navigate(`/pay/test/${s.orderId}?amount=${s.totalPaise}`);
         return;
       }
-      openGatewayCheckout(s.checkout, s.totalPaise, async (p) => {
-        const r = await api<{ receiptId: string | null }>('POST', '/v1/parent/payments/confirm', {
-          orderId: s.orderId,
-          gatewayPaymentId: p.id,
-          signature: p.signature,
-        });
-        navigate(r.receiptId ? `/receipts/${r.receiptId}` : `/children/${studentId}/fees`);
-      });
+      openGatewayCheckout(
+        s.checkout,
+        s.totalPaise,
+        async (p) => {
+          try {
+            const r = await api<{ receiptId: string | null; error: string | null }>(
+              'POST',
+              '/v1/parent/payments/confirm',
+              { orderId: s.orderId, gatewayPaymentId: p.id, signature: p.signature },
+            );
+            if (r.receiptId) navigate(`/receipts/${r.receiptId}`);
+            else setError(r.error ?? 'Paid. The school will confirm the receipt.');
+          } catch (err) {
+            setError(errorText(err));
+          }
+        },
+        { method },
+      );
     } catch (err) {
       setError(errorText(err));
     } finally {

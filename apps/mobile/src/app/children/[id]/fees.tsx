@@ -1,9 +1,9 @@
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Text, View } from 'react-native';
 import { formatRupees } from '@attloc/shared';
 import { formatDate } from '../../../lib/api';
 import { useLoad } from '../../../lib/parent';
-import { Card, colors, ErrorText, H2, Loading, Muted, Screen } from '../../../lib/ui';
+import { Button, Card, colors, ErrorText, H2, Loading, Muted, Screen } from '../../../lib/ui';
 
 interface Fees {
   balancePaise: number;
@@ -26,7 +26,7 @@ interface Fees {
   }[];
 }
 
-/** Dues and payments with receipt numbers. Online payment comes with Pro (FR-FEE-10). */
+/** Dues and payments with receipt numbers; Pay online opens the pay screen (FR-FEE-10). */
 export default function FeesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { data: f, error } = useLoad<Fees>(`/v1/parent/children/${id}/fees`);
@@ -44,7 +44,10 @@ export default function FeesScreen() {
             {f.overduePaise > 0 && (
               <Text style={{ color: colors.error }}>{formatRupees(f.overduePaise)} overdue</Text>
             )}
-            <Muted>Pay at the school office.</Muted>
+            {f.dues.some((d) => d.outstandingPaise > 0) && (
+              <Button title="Pay online" onPress={() => router.push(`/children/${id}/pay`)} />
+            )}
+            <Muted>You can also pay at the school office.</Muted>
           </Card>
           <Card>
             <H2>Dues</H2>

@@ -206,6 +206,10 @@ describe('WhatsApp, SMS and email sending (CHG-05)', () => {
     expect((await balance()).total).toBe(before - 1);
     // Template values carry no new lines (a WhatsApp rule).
     expect(sent.some((m) => m.includes('[attloc_notice]') && m.includes(' · Wear'))).toBe(true);
+    // Last value: where parents can reach the school (the shared number takes no replies).
+    expect(sent.find((m) => m.includes('[attloc_notice]'))).toMatch(
+      / \| (the school office|[+\d][\d ]+)$/,
+    );
 
     const report = (await call(admin, 'GET', `/notices/${r.json().id}/report`)).json().people;
     expect(report.filter((p: { channel: string }) => p.channel === 'whatsapp')).toHaveLength(2);

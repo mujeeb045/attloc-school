@@ -1,0 +1,4 @@
+.api.log
+.files/
+test-results/
+playwright-report/
