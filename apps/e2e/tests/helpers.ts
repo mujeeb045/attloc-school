@@ -129,5 +129,7 @@ export async function signInParent(page: Page, mobile: string) {
   await expect(page.getByText('Before you start')).toBeVisible();
   await page.check('text=I am the parent or guardian');
   await page.click('button:has-text("I agree")');
+  // "My children" is in the menu all along, so wait for the form to go: leaving sooner loses it.
+  await expect(page.getByText('Before you start')).toBeHidden();
   await expect(page.getByText('My children')).toBeVisible();
 }
