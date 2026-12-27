@@ -4,11 +4,13 @@ import {
   and,
   auditLog,
   eq,
+  otpChallenge,
   school,
   schoolMembership,
   schoolSubscription,
   userAccount,
 } from '@attloc/db';
+import { SIGNUP_OTP_PER_HOUR } from '../src/modules/auth/service.js';
 import { seedSchool, startHarness, type Harness } from './harness.js';
 
 let h: Harness;
@@ -506,5 +508,42 @@ describe('school registration (FR-ACC-01)', () => {
     expect(me.memberships.map((m: { schoolName: string }) => m.schoolName).sort()).toEqual(
       ['Second Campus', expect.stringContaining('Test School')].sort(),
     );
+  });
+});
+
+describe('sign-up text limit (SMS pumping guard)', () => {
+  it('stops sending sign-up codes to new numbers after 100 in an hour', async () => {
+    // Rows dated ahead of any test clock count as "this hour"; moved into the past afterwards.
+    const now = new Date(Date.now() + 365 * 24 * 60 * MIN);
+    await h.platform.insert(otpChallenge).values(
+      Array.from({ length: SIGNUP_OTP_PER_HOUR }, (_, i) => ({
+        id: crypto.randomUUID(),
+        mobile: `79${String(i).padStart(8, '0')}`,
+        userId: null,
+        purpose: 'signup' as const,
+        deviceId: 'browser-0001',
+        codeHash: 'x',
+        ip: `10.0.${Math.floor(i / 250)}.${i % 250}`,
+        createdAt: now,
+        expiresAt: new Date(now.getTime() + 5 * MIN),
+      })),
+    );
+    const res = await post('/auth/register', {
+      schoolName: 'Pump School',
+      board: 'cbse',
+      city: 'Hyderabad',
+      state: 'Telangana',
+      adminName: 'Someone',
+      acceptTerms: true,
+      mobile: '7899999999',
+      ...web,
+    });
+    expect(res.json()).toMatchObject({ error: 'busy' });
+    expect(res.statusCode).toBe(429);
+    expect(h.otp.sent.has('7899999999')).toBe(false);
+    await h.platform
+      .update(otpChallenge)
+      .set({ createdAt: new Date('2000-01-01'), expiresAt: new Date('2000-01-01') })
+      .where(eq(otpChallenge.codeHash, 'x'));
   });
 });

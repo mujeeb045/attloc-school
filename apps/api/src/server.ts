@@ -32,6 +32,7 @@ const app = buildApp({
   fileStore,
   secureCookies: config.NODE_ENV !== 'development',
   logLevel: config.LOG_LEVEL,
+  trustProxy: config.TRUST_PROXY,
   seller: {
     name: config.SELLER_NAME,
     address: config.SELLER_ADDRESS,

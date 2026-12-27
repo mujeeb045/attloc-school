@@ -1,0 +1,28 @@
+[Unit]
+Description=Attloc API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=attloc
+Group=attloc
+WorkingDirectory=/srv/attloc/app/apps/api
+EnvironmentFile=/etc/attloc/api.env
+ExecStart=/usr/bin/node dist/server.js
+Restart=always
+RestartSec=3
+# Hardening: no new privileges, read-only system, private /tmp.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/srv/attloc/app/apps/api
+
+[Install]
+WantedBy=multi-user.target

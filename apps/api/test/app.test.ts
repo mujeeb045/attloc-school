@@ -62,3 +62,41 @@ describe('loadConfig', () => {
     expect(config.NODE_ENV).toBe('development');
   });
 });
+
+describe('security headers', () => {
+  const build = (trustProxy?: string | boolean) =>
+    buildApp({
+      db: fakeDb(true),
+      platformDb: fakeDb(true),
+      logLevel: 'silent',
+      ...secrets,
+      ...(trustProxy === undefined ? {} : { trustProxy }),
+    });
+
+  it('stops sniffing, framing, referrers and caching on every answer', async () => {
+    const res = await build().inject({ method: 'GET', url: '/health' });
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['x-frame-options']).toBe('DENY');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
+  it('only believes X-Forwarded-For from a proxy on this machine', async () => {
+    const app = build();
+    app.get('/ip', async (req) => ({ ip: req.ip }));
+    const fromLocal = await app.inject({
+      method: 'GET',
+      url: '/ip',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+    });
+    expect(fromLocal.json().ip).toBe('203.0.113.9');
+    const fromOutside = await app.inject({
+      method: 'GET',
+      url: '/ip',
+      remoteAddress: '198.51.100.7',
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+    });
+    expect(fromOutside.json().ip).toBe('198.51.100.7');
+  });
+});

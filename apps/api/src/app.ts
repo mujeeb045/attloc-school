@@ -51,6 +51,11 @@ export interface AppDeps {
   /** Payment gateway; default from server settings (the test gateway until Razorpay keys). */
   gateway?: PaymentGateway;
   logLevel?: string;
+  /**
+   * Which proxies may set X-Forwarded-For (the caller's IP feeds the sign-in rate limits).
+   * Default: only a proxy on this machine (nginx), so callers cannot fake their IP.
+   */
+  trustProxy?: string | boolean;
 }
 
 declare module 'fastify' {
@@ -85,7 +90,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       },
     },
     genReqId: () => crypto.randomUUID(),
-    trustProxy: true,
+    trustProxy: deps.trustProxy ?? 'loopback',
   });
 
   app.register(cookie);
@@ -108,6 +113,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
   registerErrorHandler(app);
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    // Answers hold personal data: browsers and proxies must not keep them unless a route says so.
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+  });
 
   const authService = new AuthService(deps.platformDb, deps.otpSender, deps.authSecret, deps.now);
   const authenticate = deps.authenticate ?? sessionAuthenticate(authService);

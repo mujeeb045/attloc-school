@@ -43,6 +43,8 @@ const CREDENTIAL_TOKEN_MINUTES = 10;
 const OTP_RESEND_SECONDS = 30;
 const OTP_PER_MOBILE_PER_HOUR = 5;
 const OTP_PER_IP_PER_HOUR = 30;
+/** Cost guard against SMS pumping: new-school sign-ups text unknown numbers. */
+export const SIGNUP_OTP_PER_HOUR = 100;
 
 const DAY_MS = 86_400_000;
 const MIN_MS = 60_000;
@@ -552,6 +554,25 @@ export class AuthService {
     ];
     if (recent.length >= OTP_PER_MOBILE_PER_HOUR || ipCount >= OTP_PER_IP_PER_HOUR) {
       throw new AppError(429, 'too_many', 'Too many codes asked for. Please try again in an hour.');
+    }
+    if (purpose === 'signup' && !userId) {
+      const [{ count: signups }] = (await this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(otpChallenge)
+        .where(
+          and(
+            eq(otpChallenge.purpose, 'signup'),
+            isNull(otpChallenge.userId),
+            gt(otpChallenge.createdAt, hourAgo),
+          ),
+        )) as [{ count: number }];
+      if (signups >= SIGNUP_OTP_PER_HOUR) {
+        throw new AppError(
+          429,
+          'busy',
+          'Too many schools are signing up right now. Please try again in an hour.',
+        );
+      }
     }
 
     const code = newOtp();

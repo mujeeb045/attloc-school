@@ -1032,7 +1032,9 @@ interface DuesReport {
 /** Opens a CSV file in Excel: rupees as plain numbers, dates as written. */
 export function downloadCsv(name: string, header: string[], rows: (string | number)[][]) {
   const cell = (v: string | number) => {
-    const s = String(v);
+    // A typed-in name starting with = + - @ would run as a formula in Excel: keep it as text.
+    const formula = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && !/^-\d+(\.\d+)?$/.test(v);
+    const s = formula ? `'${v}` : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const text = '﻿' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');

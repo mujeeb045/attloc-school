@@ -5,6 +5,8 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     HOST: z.string().default('0.0.0.0'),
     PORT: z.coerce.number().int().positive().default(3000),
+    /** Proxies allowed to set X-Forwarded-For: "loopback" when nginx runs on the same server. */
+    TRUST_PROXY: z.string().default('loopback'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     /** Login user that is a member of attloc_app (row-level security applies). */
     DATABASE_URL: z.string().url(),

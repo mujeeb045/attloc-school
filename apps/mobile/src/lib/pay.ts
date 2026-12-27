@@ -69,7 +69,7 @@ export function checkoutPage(p: {
     name: 'Attloc',
     prefill: { method: p.method },
     theme: { color: '#0B6E99' },
-  });
+  }).replace(/</g, '\\u003c'); // never closes the script tag early
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script></head><body>
 <script>
