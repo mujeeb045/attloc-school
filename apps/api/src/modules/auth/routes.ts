@@ -19,6 +19,12 @@ const verifyBody = z.object({
   code: z.string().regex(/^\d{6}$/, 'The code has 6 digits'),
   ...device.shape,
 });
+const smsStartBody = z.object({ challengeId: z.uuid(), ...device.shape });
+const smsVerifyBody = z.object({
+  challengeId: z.uuid(),
+  idToken: z.string().min(20).max(4096),
+  ...device.shape,
+});
 const registerBody = z
   .object({
     schoolName: z.string().trim().min(3).max(150),
@@ -116,6 +122,27 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
       const result = await service.verifyOtp(
         body.challengeId,
         body.code,
+        deviceOf(body),
+        caller(req),
+      );
+      if ('credentialToken' in result) {
+        return { next: 'set_credential', credentialToken: result.credentialToken };
+      }
+      return sendSession(reply, body.platform, result.session);
+    });
+
+    /** WhatsApp code not arriving: allow one backup SMS (sent by Firebase from the app). */
+    app.post('/auth/otp/sms', async (req) => {
+      const body = smsStartBody.parse(req.body);
+      return service.smsBackupStart(body.challengeId, deviceOf(body), caller(req));
+    });
+
+    /** The backup SMS was checked by Firebase: its ID token stands in for the code. */
+    app.post('/auth/otp/verify-sms', async (req, reply) => {
+      const body = smsVerifyBody.parse(req.body);
+      const result = await service.verifyBySms(
+        body.challengeId,
+        body.idToken,
         deviceOf(body),
         caller(req),
       );

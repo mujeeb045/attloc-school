@@ -18,6 +18,8 @@ export const METHOD: Record<Method, string> = {
 export interface PayInfo {
   available: boolean;
   reason: string | null;
+  /** Direct UPI to the school (the way parents pay at launch). */
+  upi?: { available: boolean; reason: string | null; payeeName: string };
   feeBearer: 'school' | 'parents' | 'parents_cards_only';
   ratesBps: Record<Method, number>;
   dues: { id: string; label: string; dueOn: string; outstandingPaise: number }[];
@@ -69,7 +71,7 @@ export function checkoutPage(p: {
     name: 'Attloc',
     prefill: { method: p.method },
     theme: { color: '#0B6E99' },
-  });
+  }).replace(/</g, '\\u003c'); // never closes the script tag early
   return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script></head><body>
 <script>

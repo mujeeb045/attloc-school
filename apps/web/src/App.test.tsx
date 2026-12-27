@@ -73,7 +73,7 @@ describe('sign-in', () => {
 
     await user.type(await screen.findByLabelText('Mobile number'), '9876543210');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.type(await screen.findByLabelText('SMS code'), '123456');
+    await user.type(await screen.findByLabelText('WhatsApp code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Check code' }));
 
     await user.type(await screen.findByLabelText('PIN'), '482915');
@@ -122,7 +122,7 @@ describe('sign-in', () => {
     renderApp();
     await user.type(await screen.findByLabelText('Mobile number'), '9876543210');
     await user.click(screen.getByRole('button', { name: 'Continue' }));
-    await user.type(await screen.findByLabelText('SMS code'), '123456');
+    await user.type(await screen.findByLabelText('WhatsApp code'), '123456');
     await user.click(screen.getByRole('button', { name: 'Check code' }));
     await user.type(await screen.findByLabelText('PIN'), '482915');
     await user.type(screen.getByLabelText('Type it again'), '482916');

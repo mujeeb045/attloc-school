@@ -4,6 +4,7 @@ import { formatRupees, parseRupees } from '@attloc/shared';
 import { SchoolLogo } from '../Attach';
 import { api, errorText, tabFromUrl } from '../api';
 import { OnlinePaymentsCheck } from './OnlinePayments';
+import { UpiClaims } from './UpiPayments';
 
 /* Collecting fees (FR-FEE-04 to 09): student fees, record a payment, receipts, reports. */
 
@@ -1032,7 +1033,9 @@ interface DuesReport {
 /** Opens a CSV file in Excel: rupees as plain numbers, dates as written. */
 export function downloadCsv(name: string, header: string[], rows: (string | number)[][]) {
   const cell = (v: string | number) => {
-    const s = String(v);
+    // A typed-in name starting with = + - @ would run as a formula in Excel: keep it as text.
+    const formula = typeof v === 'string' && /^[=+\-@\t\r]/.test(v) && !/^-\d+(\.\d+)?$/.test(v);
+    const s = formula ? `'${v}` : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const text = '﻿' + [header, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
@@ -1048,7 +1051,7 @@ const plain = (p: number) => (p / 100).toFixed(2);
 /** Fees home: collection and dues reports (FR-FEE-09). */
 export function FeesHome() {
   const [tab, setTab] = useState(() =>
-    tabFromUrl(['collection', 'dues', 'online'] as const, 'collection'),
+    tabFromUrl(['collection', 'dues', 'upi', 'online'] as const, 'collection'),
   );
   return (
     <>
@@ -1072,13 +1075,17 @@ export function FeesHome() {
           <button className={tab === 'dues' ? 'active' : ''} onClick={() => setTab('dues')}>
             Dues and defaulters
           </button>
+          <button className={tab === 'upi' ? 'active' : ''} onClick={() => setTab('upi')}>
+            UPI payments to check
+          </button>
           <button className={tab === 'online' ? 'active' : ''} onClick={() => setTab('online')}>
-            Online payments check
+            Card payments check
           </button>
         </nav>
       </div>
       {tab === 'collection' && <CollectionReport />}
       {tab === 'dues' && <DuesReportView />}
+      {tab === 'upi' && <UpiClaims />}
       {tab === 'online' && <OnlinePaymentsCheck />}
     </>
   );

@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatRupees } from '@attloc/shared';
 import { api, errorText } from '../api';
 import { formatDate } from './Fees';
+import { UpiPay } from './UpiPayments';
 
 /* Parents paying fees online (FR-FEE-10/11, CHG-19). */
 
@@ -10,6 +11,7 @@ type Method = 'upi' | 'card' | 'netbanking';
 interface PayInfo {
   available: boolean;
   reason: string | null;
+  upi: { available: boolean; reason: string | null; payeeName: string };
   feeBearer: 'school' | 'parents' | 'parents_cards_only';
   ratesBps: Record<Method, number>;
   dues: { id: string; label: string; dueOn: string; outstandingPaise: number }[];
@@ -86,8 +88,10 @@ export function PayOnline({ studentId }: { studentId: string }) {
       .catch(() => undefined);
   }, [studentId]);
   if (!info || info.dues.length === 0) return null;
+  // At launch parents pay the school's UPI ID directly; the gateway is switched off.
+  if (info.upi.available) return <UpiPay studentId={studentId} dues={info.dues} />;
   if (!info.available) {
-    return <p className="hint">{info.reason ?? 'Pay at the school office.'}</p>;
+    return <p className="hint">{info.upi.reason ?? info.reason ?? 'Pay at the school office.'}</p>;
   }
   const amount = info.dues
     .filter((d) => chosen.includes(d.id))

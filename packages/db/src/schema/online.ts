@@ -11,6 +11,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
 import { auditColumns, id, tenantPolicies } from './common.js';
 import { school, userAccount } from './platform.js';
 import { student } from './students.js';
@@ -38,6 +39,13 @@ export const paymentSetting = pgTable(
     feeBearer: feeBearer('fee_bearer').notNull().default('school'),
     /** The school's account at the gateway (e.g. a Razorpay linked account id). */
     gatewayAccountId: text('gateway_account_id'),
+    /**
+     * Direct UPI (decided 27 Dec 2026): parents pay the school's own UPI ID and the office
+     * confirms. No gateway, no charge from Attloc, money never passes through Attloc.
+     */
+    upiId: text('upi_id'),
+    /** Name shown in the parent's UPI app; the school's name if empty. */
+    upiPayeeName: text('upi_payee_name'),
     ...auditColumns(),
   },
   () => [...tenantPolicies()],
@@ -81,6 +89,53 @@ export const paymentOrder = pgTable(
     index('payment_order_school_idx').on(t.schoolId, t.createdAt),
     foreignKey({
       name: 'payment_order_student_fk',
+      columns: [t.schoolId, t.studentId],
+      foreignColumns: [student.schoolId, student.id],
+    }),
+    ...tenantPolicies(),
+  ],
+).enableRLS();
+
+export const upiClaimStatus = pgEnum('upi_claim_status', ['waiting', 'confirmed', 'rejected']);
+
+/**
+ * A parent says they paid fees to the school's UPI ID. Nothing is recorded until the office
+ * has checked its bank and confirms: then the payment, receipt and ledger entries are made.
+ * A UPI reference number can be claimed only once per school (rejected claims aside).
+ */
+export const upiPaymentClaim = pgTable(
+  'upi_payment_claim',
+  {
+    id: id(),
+    schoolId: uuid('school_id')
+      .notNull()
+      .references(() => school.id),
+    studentId: uuid('student_id').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => userAccount.id),
+    allocations: jsonb('allocations')
+      .notNull()
+      .$type<{ studentDueId: string; amountPaise: number }[]>(),
+    amountPaise: paise('amount_paise').notNull(),
+    /** The 12-digit UPI reference (UTR) from the parent's UPI app. */
+    upiRef: text('upi_ref'),
+    /** Screenshot of the payment (stored_file, encrypted). */
+    screenshotFileId: uuid('screenshot_file_id'),
+    status: upiClaimStatus('status').notNull().default('waiting'),
+    decidedBy: uuid('decided_by').references(() => userAccount.id),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    rejectReason: text('reject_reason'),
+    paymentId: uuid('payment_id'),
+    ...auditColumns(),
+  },
+  (t) => [
+    uniqueIndex('upi_payment_claim_ref_key')
+      .on(t.schoolId, t.upiRef)
+      .where(sql`${t.upiRef} is not null and ${t.status} <> 'rejected'`),
+    index('upi_payment_claim_status_idx').on(t.schoolId, t.status, t.createdAt),
+    foreignKey({
+      name: 'upi_payment_claim_student_fk',
       columns: [t.schoolId, t.studentId],
       foreignColumns: [student.schoolId, student.id],
     }),

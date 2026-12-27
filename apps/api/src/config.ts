@@ -5,6 +5,8 @@ const envSchema = z
     NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
     HOST: z.string().default('0.0.0.0'),
     PORT: z.coerce.number().int().positive().default(3000),
+    /** Proxies allowed to set X-Forwarded-For: "loopback" when nginx runs on the same server. */
+    TRUST_PROXY: z.string().default('loopback'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
     /** Login user that is a member of attloc_app (row-level security applies). */
     DATABASE_URL: z.string().url(),
@@ -18,8 +20,28 @@ const envSchema = z
     /** S3 bucket for files; when set, files go there instead of FILE_DIR. */
     S3_BUCKET: z.string().default(''),
     AWS_REGION: z.string().default('ap-south-1'),
-    /** OTP by SMS: "msg91" with MSG91_AUTH_KEY and an OTP template in SMS_TEMPLATES. */
-    OTP_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+    /**
+     * How sign-in codes go out. "whatsapp" (production since 27 Dec 2026) uses the
+     * authentication template WHATSAPP_OTP_TEMPLATE. "msg91" (SMS, MSG91_AUTH_KEY and an OTP
+     * flow in SMS_TEMPLATES) needs Attloc's own DLT registration, put off for now.
+     * "console" logs codes (development only).
+     */
+    OTP_PROVIDER: z.enum(['console', 'whatsapp', 'msg91']).default('console'),
+    WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
+    WHATSAPP_TOKEN: z.string().default(''),
+    WHATSAPP_OTP_TEMPLATE: z.string().default('attloc_otp'),
+    /**
+     * Backup SMS for sign-in codes through Firebase phone sign-in (project attloc-e323b).
+     * Empty = off. Google charges for every SMS, so SMS_BACKUP_DAILY_LIMIT caps the whole
+     * platform per day (change it here and restart; no new release needed).
+     */
+    /** "on" lets parents pay fees through Razorpay. Off at launch (direct UPI instead). */
+    FEES_BY_GATEWAY: z.enum(['on', 'off']).default('off'),
+    FIREBASE_PROJECT_ID: z.string().default(''),
+    SMS_BACKUP_DAILY_LIMIT: z.coerce.number().int().min(0).default(30),
+    /** Where alerts go (the SMS backup's daily limit is reached). Needs EMAIL_FROM in SES. */
+    ALERT_EMAIL: z.string().default(''),
+    EMAIL_FROM: z.string().default(''),
     MSG91_AUTH_KEY: z.string().default(''),
     SMS_TEMPLATES: z.string().default('{}'),
     DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),

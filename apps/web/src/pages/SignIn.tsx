@@ -89,8 +89,8 @@ export function SignIn() {
             Continue
           </button>
           <div className="hint">
-            Everyone signs in here: office staff, teachers and parents. An SMS code is needed only
-            the first time, on a new device or to reset a forgotten PIN.
+            Everyone signs in here: office staff, teachers and parents. A WhatsApp code is needed
+            only the first time, on a new device or to reset a forgotten PIN.
           </div>
         </form>
       )}
@@ -111,7 +111,7 @@ export function SignIn() {
             />
           </div>
           <button type="button" className="link" onClick={() => void forgot()} disabled={busy}>
-            Forgot your PIN? Get a code by SMS
+            Forgot your PIN? Get a code on WhatsApp
           </button>
           {error && (
             <div className="error" role="alert">

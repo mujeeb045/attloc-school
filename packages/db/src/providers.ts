@@ -110,6 +110,42 @@ export class MetaWhatsAppSender implements WhatsAppSender {
     if (r.status < 300 && id) return { ok: true, id };
     return { ok: false, error: r.text.slice(0, 300), permanent: r.status >= 400 && r.status < 500 };
   }
+
+  /**
+   * A sign-in code through an AUTHENTICATION template with a copy-code button. Meta fixes
+   * the wording ("<code> is your verification code"); the code goes in the body and again in
+   * the button, which Meta stores as a URL button. Codes go only to the phone, not to linked
+   * devices.
+   */
+  async sendCode(p: { mobile: string; template: string; code: string }): Promise<SendResult> {
+    const v = this.cfg.apiVersion ?? 'v21.0';
+    const r = await postJson(
+      `https://graph.facebook.com/${v}/${this.cfg.phoneNumberId}/messages`,
+      { authorization: `Bearer ${this.cfg.token}` },
+      {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to: toE164India(p.mobile),
+        type: 'template',
+        template: {
+          name: p.template,
+          language: { code: 'en' },
+          components: [
+            { type: 'body', parameters: [{ type: 'text', text: p.code }] },
+            {
+              type: 'button',
+              sub_type: 'url',
+              index: '0',
+              parameters: [{ type: 'text', text: p.code }],
+            },
+          ],
+        },
+      },
+    );
+    const id = (r.json as { messages?: { id: string }[] } | null)?.messages?.[0]?.id;
+    if (r.status < 300 && id) return { ok: true, id };
+    return { ok: false, error: r.text.slice(0, 300), permanent: r.status >= 400 && r.status < 500 };
+  }
 }
 
 /**
@@ -191,6 +227,20 @@ export interface ProviderSettings {
   AWS_REGION?: string;
 }
 
+/**
+ * In live mode a channel without its account refuses every message, so nothing is marked as
+ * sent and credits are refunded. SMS stays like this until DLT is registered (put off on
+ * 27 Dec 2026).
+ */
+const notSetUp = (name: string, what: string) => ({
+  name,
+  send: async (): Promise<SendResult> => ({
+    ok: false,
+    error: `${what} is not set up`,
+    permanent: true,
+  }),
+});
+
 export function providersFrom(
   env: ProviderSettings,
   log: (msg: string) => void = () => undefined,
@@ -204,13 +254,15 @@ export function providersFrom(
             phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID,
             token: env.WHATSAPP_TOKEN,
           })
-        : fake.whatsapp,
+        : notSetUp('none', 'WhatsApp'),
     sms: env.MSG91_AUTH_KEY
       ? new Msg91SmsSender({
           authKey: env.MSG91_AUTH_KEY,
           flows: JSON.parse(env.SMS_TEMPLATES || '{}') as Record<string, string>,
         })
-      : fake.sms,
-    email: env.EMAIL_FROM ? new SesEmailSender(env.EMAIL_FROM, env.AWS_REGION) : fake.email,
+      : notSetUp('none', 'SMS'),
+    email: env.EMAIL_FROM
+      ? new SesEmailSender(env.EMAIL_FROM, env.AWS_REGION)
+      : notSetUp('none', 'Email'),
   };
 }
