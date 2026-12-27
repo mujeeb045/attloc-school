@@ -26,6 +26,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { todayIst } from '../fees/util.js';
+import { ownUpload, sendFile } from '../../uploads.js';
 
 /*
  * Student leave requests (FR-ATT-07). A parent applies for their own child; the class
@@ -42,6 +43,8 @@ const applyInput = z
     toDate: isoDate.optional(),
     dayPart: z.enum(['full', 'first_half', 'second_half']).default('full'),
     reason: z.string().trim().min(3).max(300),
+    /** Photo of a note or a doctor's letter, uploaded first (POST /uploads?kind=leave_document). */
+    attachmentFileId: z.uuid().optional(),
   })
   .refine((v) => !v.toDate || v.toDate >= v.fromDate, {
     message: 'The last day is before the first day.',
@@ -204,6 +207,7 @@ async function requestRows(tx: Tx, where: ReturnType<typeof and>) {
       toDate: studentLeaveRequest.toDate,
       dayPart: studentLeaveRequest.dayPart,
       reason: studentLeaveRequest.reason,
+      hasAttachment: sql<boolean>`${studentLeaveRequest.attachmentFileId} is not null`,
       status: studentLeaveRequest.status,
       appliedVia: studentLeaveRequest.appliedVia,
       appliedByName: userAccount.displayName,
@@ -256,6 +260,9 @@ export function registerStudentLeave(app: FastifyInstance) {
           ),
         );
       if (overlap) throw badRequest('There is already a leave for some of these days.');
+      if (input.attachmentFileId) {
+        await ownUpload(tx, auth, input.attachmentFileId, 'leave_document');
+      }
       const [row] = await tx
         .insert(studentLeaveRequest)
         .values({
@@ -265,6 +272,7 @@ export function registerStudentLeave(app: FastifyInstance) {
           toDate,
           dayPart: input.dayPart,
           reason: input.reason,
+          attachmentFileId: input.attachmentFileId ?? null,
           appliedByUserId: auth.userId,
           appliedVia: parent ? 'web' : 'office',
           // Staff who can decide record the leave as approved straight away.
@@ -284,6 +292,25 @@ export function registerStudentLeave(app: FastifyInstance) {
       return (await requestRows(tx, eq(studentLeaveRequest.id, row!.id)))[0];
     });
     return reply.code(201).send(out);
+  });
+
+  /** The note sent with a request: the office, the class teacher and the child's parents. */
+  app.get('/leave-requests/:id/attachment', { preHandler: ANYONE }, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const auth = authOf(req);
+    return inSchool(app, req, async (tx) => {
+      const [r] = await tx.select().from(studentLeaveRequest).where(eq(studentLeaveRequest.id, id));
+      if (!r) throw notFound('Leave request');
+      const office = auth.roles.includes('admin') || auth.roles.includes('accountant');
+      if (
+        !office &&
+        !canDecide(auth, await placeOf(tx, r.studentId)) &&
+        !(await isParentOf(tx, auth, r.studentId))
+      ) {
+        throw new AppError(403, 'forbidden', 'You cannot see this leave request.');
+      }
+      return sendFile(app, tx, reply, r.attachmentFileId);
+    });
   });
 
   /** Requests the caller can see: their children (parent), their sections (teacher), all (office). */

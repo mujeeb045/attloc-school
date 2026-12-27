@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api, errorText, tabFromUrl } from '../api';
 import { useSession } from '../session';
+import { AttachPicker, OpenFile } from '../Attach';
 
 /* Messages (FR-NOT-01, 08): write a notice, see sent notices with who has read them,
    and the staff inbox. Notices go by app push and the in-app inbox, free on every plan. */
@@ -32,6 +33,8 @@ interface InboxItem {
   body: string;
   createdAt: string;
   postedByName: string | null;
+  noticeId: string | null;
+  hasAttachment: boolean;
   read: boolean;
 }
 
@@ -127,6 +130,7 @@ function WriteNotice({ onSent }: { onSent: () => void }) {
   const [paid, setPaid] = useState<{ pro: boolean; parents: number; credits: number } | null>(null);
   const [urgent, setUrgent] = useState(false);
   const [whatsapp, setWhatsapp] = useState(false);
+  const [attachment, setAttachment] = useState<string | null>(null);
   const [error, setError] = useState('');
   const { roles } = useSession();
   const isAdmin = roles.includes('admin');
@@ -172,7 +176,10 @@ function WriteNotice({ onSent }: { onSent: () => void }) {
     e.preventDefault();
     setError('');
     try {
-      await api('POST', '/v1/notices', payload());
+      await api('POST', '/v1/notices', {
+        ...payload(),
+        ...(attachment ? { attachmentFileId: attachment } : {}),
+      });
       onSent();
     } catch (err) {
       setError(errorText(err));
@@ -251,6 +258,12 @@ function WriteNotice({ onSent }: { onSent: () => void }) {
         />
         <div className="hint">To share a video, paste a YouTube or Google Drive link.</div>
       </div>
+      <AttachPicker
+        kind="attachment"
+        label="Attach a photo or PDF"
+        fileId={attachment}
+        onChange={setAttachment}
+      />
       {!toStaff && paid?.pro && (
         <div className="field" role="group" aria-label="Paid options">
           {isAdmin && (
@@ -421,6 +434,9 @@ export function Inbox() {
             {i.postedByName && ` · ${i.postedByName}`}
           </span>
           {open === i.id && <p style={{ whiteSpace: 'pre-wrap' }}>{i.body}</p>}
+          {open === i.id && i.hasAttachment && i.noticeId && (
+            <OpenFile path={`/v1/notices/${i.noticeId}/attachment`} label="Open attachment" />
+          )}
         </li>
       ))}
     </ul>
@@ -601,6 +617,7 @@ export interface ConcernRow {
 }
 interface ConcernFull extends ConcernRow {
   description: string;
+  hasPhoto: boolean;
   youAre: 'admin' | 'teacher' | 'parent';
   messages: {
     id: string;
@@ -759,6 +776,7 @@ export function ConcernThread({
         {c.raisedByName} on {when(c.createdAt)} · {CONCERN_STATUS[c.status]}
       </div>
       <p style={{ whiteSpace: 'pre-wrap' }}>{c.description}</p>
+      {c.hasPhoto && <OpenFile path={`/v1/concerns/${id}/photo`} label="Open the photo" />}
       <ul className="inbox">
         {c.messages.map((m) => (
           <li key={m.id} className={m.isInternalNote ? 'note' : ''}>

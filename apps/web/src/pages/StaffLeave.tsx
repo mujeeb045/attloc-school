@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AttachPicker, OpenFile } from '../Attach';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
 import { downloadCsv } from './Fees';
@@ -42,6 +43,7 @@ interface Request {
   days: number;
   lossOfPayDays: number;
   reason: string;
+  hasAttachment?: boolean;
   status: 'waiting' | 'approved' | 'rejected' | 'cancelled' | 'recorded';
   decisionNote: string | null;
   decidedByName: string | null;
@@ -174,6 +176,7 @@ function ApplyForm({
     dayPart: 'full' as Request['dayPart'],
     reason: '',
   });
+  const [letter, setLetter] = useState<string | null>(null);
   const [error, setError] = useState('');
   const active = types.filter((t) => t.status === 'active');
   const type = active.find((t) => t.id === f.leaveTypeId);
@@ -189,8 +192,10 @@ function ApplyForm({
           ...(f.dayPart === 'full' && f.toDate ? { toDate: f.toDate } : {}),
           dayPart: f.dayPart,
           reason: f.reason,
+          ...(letter ? { attachmentFileId: letter } : {}),
         }),
       );
+      setLetter(null);
       setF({ ...f, fromDate: '', toDate: '', reason: '', dayPart: 'full' });
     } catch (err) {
       setError(errorText(err));
@@ -278,6 +283,12 @@ function ApplyForm({
           onChange={(e) => setF({ ...f, reason: e.target.value })}
         />
       </div>
+      <AttachPicker
+        kind="leave_document"
+        label="Add a letter or medical certificate (optional)"
+        fileId={letter}
+        onChange={setLetter}
+      />
       <div className="hint">
         Sundays, Saturdays off and staff holidays are not counted. Days beyond what is left become
         leave without pay.
@@ -324,7 +335,15 @@ function RequestTable({
                   {r.lossOfPayDays > 0 && `, ${r.lossOfPayDays} without pay`}
                 </div>
               </td>
-              <td>{r.reason}</td>
+              <td>
+                {r.reason}
+                {r.hasAttachment && (
+                  <>
+                    {' '}
+                    <OpenFile path={`/v1/staff-leave/${r.id}/attachment`} label="Letter" />
+                  </>
+                )}
+              </td>
               <td>{children(r)}</td>
             </tr>
           ))}

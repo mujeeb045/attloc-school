@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router';
+import { AttachPicker, OpenFile } from '../Attach';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
 
@@ -14,6 +15,7 @@ export interface LeaveRequest {
   toDate: string;
   dayPart: 'full' | 'first_half' | 'second_half';
   reason: string;
+  hasAttachment?: boolean;
   status: 'waiting' | 'approved' | 'rejected' | 'cancelled' | 'recorded';
   appliedVia: 'app' | 'web' | 'office';
   appliedByName: string | null;
@@ -183,7 +185,15 @@ export function LeaveRequestsPage() {
                     {r.className} {r.sectionName}
                   </td>
                   <td>{leaveDays(r)}</td>
-                  <td>{r.reason}</td>
+                  <td>
+                    {r.reason}
+                    {r.hasAttachment && (
+                      <>
+                        {' '}
+                        <OpenFile path={`/v1/leave-requests/${r.id}/attachment`} label="Note" />
+                      </>
+                    )}
+                  </td>
                   <td>
                     {r.appliedByName ?? ''}
                     {r.appliedVia === 'office' ? ' (school)' : ''}
@@ -227,6 +237,7 @@ export function StudentLeave({
     dayPart: 'full' as LeaveRequest['dayPart'],
     reason: '',
   });
+  const [note, setNote] = useState<string | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -244,9 +255,11 @@ export function StudentLeave({
         ...(form.dayPart === 'full' && form.toDate ? { toDate: form.toDate } : {}),
         dayPart: form.dayPart,
         reason: form.reason,
+        ...(note ? { attachmentFileId: note } : {}),
       });
       setRows((rs) => [r, ...(rs ?? [])]);
       setAdding(false);
+      setNote(null);
       setForm({ fromDate: '', toDate: '', dayPart: 'full', reason: '' });
     } catch (err) {
       setError(errorText(err));
@@ -283,7 +296,15 @@ export function StudentLeave({
               {rows.map((r) => (
                 <tr key={r.id} className={r.status === 'cancelled' ? 'muted' : ''}>
                   <td>{leaveDays(r)}</td>
-                  <td>{r.reason}</td>
+                  <td>
+                    {r.reason}
+                    {r.hasAttachment && (
+                      <>
+                        {' '}
+                        <OpenFile path={`/v1/leave-requests/${r.id}/attachment`} label="Note" />
+                      </>
+                    )}
+                  </td>
                   <td>
                     {r.status === 'waiting' && canRecord && !asParent ? (
                       <Decide r={r} onDone={(n) => act(r, async () => n)} />
@@ -368,6 +389,12 @@ export function StudentLeave({
               onChange={(e) => setForm({ ...form, reason: e.target.value })}
             />
           </div>
+          <AttachPicker
+            kind="leave_document"
+            label="Add a photo of the note (optional)"
+            fileId={note}
+            onChange={setNote}
+          />
           <div className="hint">
             {asParent
               ? 'The class teacher approves it; the days then show as Leave.'
