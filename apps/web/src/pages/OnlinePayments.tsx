@@ -16,7 +16,8 @@ interface Settings {
 
 const BEARER = {
   school: 'The school pays the payment charges (parents pay the fee only)',
-  parents_cards_only: 'Parents pay the charges on cards and net banking; UPI is free for them',
+  parents_cards_only:
+    'Parents pay the charges on cards and net banking; the school pays them on UPI',
   parents: 'Parents pay the payment charges on every way of paying',
 } as const;
 
@@ -82,7 +83,7 @@ export function OnlineFeeSettings() {
       </div>
       <p className="hint">
         When the school pays the charges, they are kept back from the money paid into the
-        school&apos;s account (UPI free, cards and net banking about 2%). The receipt and the
+        school&apos;s account (2% plus GST on UPI, cards and net banking). The receipt and the
         student&apos;s dues always show the full fee.
       </p>
       {s.gateway !== 'fake' && (

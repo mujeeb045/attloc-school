@@ -175,11 +175,11 @@ export function gatewayFrom(env: GatewaySettings, fakeSecret: string): PaymentGa
 }
 
 /**
- * Gateway charges a parent pays when the school passes them on (CHG-19), in basis points.
- * Claude's estimates of typical Indian gateway rates until the gateway contract gives the
- * real ones: UPI free, cards and netbanking 2%.
+ * What Razorpay takes on each way of paying, in basis points: its standard 2% plus 18% GST on
+ * that, UPI included. Seen on test payments of all three (27 Dec 2026). Route's own charge for
+ * the transfer to the school is not in here: add it once Razorpay has quoted it.
  */
-export const GATEWAY_RATE_BPS = { upi: 0, card: 200, netbanking: 200 } as const;
+export const GATEWAY_RATE_BPS = { upi: 236, card: 236, netbanking: 236 } as const;
 
 export function convenienceFee(
   amountPaise: number,

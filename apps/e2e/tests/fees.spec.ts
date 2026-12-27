@@ -31,9 +31,9 @@ test('a parent pays online (test gateway) and gets a receipt', async ({ page }) 
   await signInParent(page, mother);
   await page.goto(`/children/${studentId}/fees`);
   await expect(page.getByText('Pay online')).toBeVisible();
-  // Cards carry the 2% charge when the school passes it on; UPI is free.
+  // Cards carry the 2% + GST charge when the school passes it on; the school pays it on UPI.
   await page.selectOption('#pay-method', 'card');
-  await expect(page.getByRole('button', { name: 'Pay ₹14,280' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Pay ₹14,330.40' })).toBeVisible();
   await page.selectOption('#pay-method', 'upi');
   await page.getByRole('button', { name: 'Pay ₹14,000' }).click();
   await expect(page.getByText('Test payment')).toBeVisible();
