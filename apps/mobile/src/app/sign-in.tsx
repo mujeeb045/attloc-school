@@ -12,7 +12,7 @@ type Step =
 
 type Session = { signedIn: true; token: string };
 
-/** Mobile, then the PIN, or a code by SMS on a new phone, then a new PIN (CHG-09). */
+/** Mobile, then the PIN, or a code on WhatsApp on a new phone, then a new PIN (CHG-09). */
 export default function SignIn() {
   const { signedIn } = useSession();
   const [step, setStep] = useState<Step>({ kind: 'mobile' });
@@ -133,7 +133,10 @@ export default function SignIn() {
         )}
         {step.kind === 'otp' && (
           <>
-            <Muted>We sent a 6-digit code by SMS to {mobile}.</Muted>
+            <Muted>
+              We sent a 6-digit code on WhatsApp to {mobile}. Tap Copy code there, then paste it
+              here. No WhatsApp on this number? Ask the school office to add one that has it.
+            </Muted>
             <Field
               label="Code"
               keyboardType="number-pad"

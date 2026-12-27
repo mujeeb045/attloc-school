@@ -20,6 +20,18 @@ Last line of every template:
 
 > This number does not take replies. To contact {{1}}, call {{4}}.
 
+## Sign-in code (authentication)
+
+**attloc_otp** is category **Authentication**, not Utility. Meta fixes its wording
+("<code> is your verification code."), so the no-reply line doesn't apply. Settings:
+
+- Copy code button.
+- "For your security, do not share this code" on.
+- Expires in 5 minutes.
+
+The code sends the code twice, in the body and in the button (`MetaWhatsAppSender.sendCode`).
+Sign-in codes went to WhatsApp on 27 Dec 2026, and the SMS OTP template waits for DLT.
+
 ## Templates
 
 **attloc_notice**

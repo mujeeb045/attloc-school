@@ -76,12 +76,12 @@ Copy each file from `deploy/env/*.example` to `/etc/attloc/` without `.example`,
 in. Each file has its owner and permissions at the top. Real values are never committed and
 never pasted into chat.
 
-| File          | Holds                                                                                                                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `api.env`     | Database logins, AUTH_SECRET and DATA_KEY (two different values from `openssl rand -base64 48`), S3, MSG91, WhatsApp, Razorpay and seller details |
-| `worker.env`  | Queue and platform logins, S3, messaging, Firebase key path                                                                                       |
-| `migrate.env` | Schema owner login (used only while deploying)                                                                                                    |
-| `backup.env`  | Read-only backup login and backup bucket                                                                                                          |
+| File          | Holds                                                                                                                                                                                              |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.env`     | Database logins, AUTH_SECRET and DATA_KEY (two different values from `openssl rand -base64 48`), S3, WhatsApp (also sends sign-in codes), Razorpay and seller details. MSG91 stays empty until DLT |
+| `worker.env`  | Queue and platform logins, S3, messaging, Firebase key path                                                                                                                                        |
+| `migrate.env` | Schema owner login (used only while deploying)                                                                                                                                                     |
+| `backup.env`  | Read-only backup login and backup bucket                                                                                                                                                           |
 
 Put the Firebase service-account key at `/etc/attloc/firebase-service-account.json`, owned by
 root, group attloc, mode 0640.
@@ -119,13 +119,28 @@ not answer `/ready` within 20 seconds. Logs: `journalctl -u attloc-api -n 200` a
 
 To roll back, deploy the previous tag. Migrations only add things, so older code still runs.
 
-## 4. Payment gateway
+## 4. WhatsApp sign-in codes
+
+Sign-in and confirmation codes go out on WhatsApp (decided 27 Dec 2026; DLT and SMS put off).
+Before launch, in WhatsApp Manager for the Attloc number:
+
+1. Create the template **attloc_otp**, category _Authentication_, language English, with a
+   _Copy code_ button, the security line on, and "expires in 5 minutes". Meta fixes the
+   wording, so it is usually approved within minutes.
+2. Put the number's ID and a System User token in `api.env` and `worker.env`.
+3. Sign in on the website with a new number and check the code arrives.
+
+Meta limits a new business to 250 different people a day for messages it starts, sign-in
+codes included. Ask for the higher limit (2,000 a day) in WhatsApp Manager before schools go
+live, and watch the number's quality rating there.
+
+## 5. Payment gateway
 
 In the Razorpay dashboard, add the webhook
 `https://app.attloc.com/api/v1/public/gateway/webhook` for the `payment.captured` and
 `order.paid` events. Put its secret in `RAZORPAY_WEBHOOK_SECRET` and restart the API.
 
-## 5. Backups and the restore drill (before G4)
+## 6. Backups and the restore drill (before G4)
 
 - The managed database takes automatic daily snapshots, kept for 7 days.
 - `attloc-backup.timer` makes an extra copy at 02:00 IST every night with `pg_dump`. The copy
@@ -135,7 +150,7 @@ In the Razorpay dashboard, add the webhook
   `pg_restore --no-owner -d <scratch url> attloc-<date>.dump`. Point a test API at it and sign
   in. Note how long it took.
 
-## 6. Checks after go-live
+## 7. Checks after go-live
 
 - The site serves https only, and http redirects to https:
   `curl -I http://app.attloc.com`.

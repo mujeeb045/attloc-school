@@ -62,7 +62,8 @@ export interface Caller {
 }
 
 export type StartResult =
-  { next: 'pin' | 'password' } | { next: 'otp'; challengeId: string; expiresInSeconds: number };
+  | { next: 'pin' | 'password' }
+  | { next: 'otp'; challengeId: string; expiresInSeconds: number; via: 'whatsapp' | 'sms' };
 
 export interface RegistrationForm {
   schoolName: string;
@@ -593,7 +594,7 @@ export class AuthService {
     // Unknown numbers get the same answer but no SMS: the reply does not reveal who is
     // registered, and we pay for no messages to strangers.
     if (userId || purpose === 'signup') await this.otp.send(mobile, code);
-    return { next: 'otp', challengeId: id, expiresInSeconds: OTP_MINUTES * 60 };
+    return { next: 'otp', challengeId: id, expiresInSeconds: OTP_MINUTES * 60, via: this.otp.via };
   }
 
   private async completeRegistration(

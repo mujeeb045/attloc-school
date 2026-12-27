@@ -55,5 +55,5 @@ window for code that changes after this date.
 
 - Run `pnpm audit --prod` again and update what's flagged.
 - Review the routes added or changed since 27 Dec (`git diff 842760f..main -- apps/api/src`).
-- Check the headers and TLS on the real server (runbook section 6).
+- Check the headers and TLS on the real server (runbook section 7).
 - Run the restore drill.

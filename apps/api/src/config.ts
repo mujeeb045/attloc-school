@@ -20,8 +20,16 @@ const envSchema = z
     /** S3 bucket for files; when set, files go there instead of FILE_DIR. */
     S3_BUCKET: z.string().default(''),
     AWS_REGION: z.string().default('ap-south-1'),
-    /** OTP by SMS: "msg91" with MSG91_AUTH_KEY and an OTP template in SMS_TEMPLATES. */
-    OTP_PROVIDER: z.enum(['console', 'msg91']).default('console'),
+    /**
+     * How sign-in codes go out. "whatsapp" (production since 27 Dec 2026) uses the
+     * authentication template WHATSAPP_OTP_TEMPLATE. "msg91" (SMS, MSG91_AUTH_KEY and an OTP
+     * flow in SMS_TEMPLATES) needs Attloc's own DLT registration, put off for now.
+     * "console" logs codes (development only).
+     */
+    OTP_PROVIDER: z.enum(['console', 'whatsapp', 'msg91']).default('console'),
+    WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
+    WHATSAPP_TOKEN: z.string().default(''),
+    WHATSAPP_OTP_TEMPLATE: z.string().default('attloc_otp'),
     MSG91_AUTH_KEY: z.string().default(''),
     SMS_TEMPLATES: z.string().default('{}'),
     DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeGateway, gatewayFrom, NoGateway, RazorpayGateway } from '../src/gateway.js';
-import { logProviders, providersFrom } from '../src/providers.js';
+import { logProviders, MetaWhatsAppSender, providersFrom } from '../src/providers.js';
 
 describe('payment gateway choice', () => {
   it('uses the test gateway in development, never in production', () => {
@@ -79,7 +79,40 @@ describe('message providers', () => {
       WHATSAPP_TOKEN: 't',
       EMAIL_FROM: 'no-reply@example.com',
     });
-    expect([live.whatsapp.name, live.sms.name, live.email.name]).toEqual(['meta', 'log', 'ses']);
+    expect([live.whatsapp.name, live.sms.name, live.email.name]).toEqual(['meta', 'none', 'ses']);
     expect(logProviders().email.name).toBe('log');
+  });
+
+  it('refuses SMS in live mode until DLT is set up, so nothing is marked sent', async () => {
+    const live = providersFrom({ MESSAGING_PROVIDER: 'live' });
+    const r = await live.sms.send({ mobile: '9000000001', template: 'attloc_urgent', vars: [] });
+    expect(r).toEqual({ ok: false, error: 'SMS is not set up', permanent: true });
+  });
+
+  it('sends a sign-in code through a copy-code authentication template', async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init: { body: string }) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return new Response(JSON.stringify({ messages: [{ id: 'wamid.1' }] }), { status: 200 });
+    }) as unknown as typeof fetch;
+    try {
+      const wa = new MetaWhatsAppSender({ phoneNumberId: '123', token: 't' });
+      const r = await wa.sendCode({ mobile: '9000000001', template: 'attloc_otp', code: '482915' });
+      expect(r).toEqual({ ok: true, id: 'wamid.1' });
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+    expect(calls[0]!.url).toMatch(/\/123\/messages$/);
+    expect(calls[0]!.body).toMatchObject({
+      to: '919000000001',
+      template: {
+        name: 'attloc_otp',
+        components: [
+          { type: 'body', parameters: [{ type: 'text', text: '482915' }] },
+          { type: 'button', sub_type: 'url', index: '0', parameters: [{ text: '482915' }] },
+        ],
+      },
+    });
   });
 });

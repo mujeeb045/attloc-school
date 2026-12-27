@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, device, errorText, type VerifyResult } from '../api';
 
-/** Enter the 6-digit SMS code. Calls onVerified with what the server wants next. */
+/** Enter the 6-digit code sent on WhatsApp. Calls onVerified with what the server wants next. */
 export function OtpStep(props: {
   challengeId: string;
   mobile: string;
@@ -35,10 +35,11 @@ export function OtpStep(props: {
     <form className="card" onSubmit={submit}>
       <h2>Enter the code</h2>
       <div className="hint">
-        We sent a 6-digit code by SMS to {props.mobile}. It works for 5 minutes.
+        We sent a 6-digit code on WhatsApp to {props.mobile}. It works for 5 minutes. No WhatsApp on
+        this number? Ask the school office to add a number that has WhatsApp.
       </div>
       <div className="field">
-        <label htmlFor="otp">SMS code</label>
+        <label htmlFor="otp">WhatsApp code</label>
         <input
           id="otp"
           inputMode="numeric"

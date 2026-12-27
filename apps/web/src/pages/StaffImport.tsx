@@ -70,7 +70,7 @@ export function StaffImport() {
       <h1>Import staff from Excel</h1>
       <div className="hint">
         One row per person with their name. Add a role (Admin, Accountant, Teacher, or “Admin +
-        Teacher”) and mobile for those who will sign in; they sign in with an SMS code the first
+        Teacher”) and mobile for those who will sign in; they sign in with a WhatsApp code the first
         time. Leave the role blank for drivers, ayahs and others who need no login.
       </div>
       <FilePicker
