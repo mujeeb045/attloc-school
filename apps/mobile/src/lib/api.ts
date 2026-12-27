@@ -55,11 +55,17 @@ export async function device() {
   return { deviceId: id, platform: 'android' as const, appVersion: '1.0.0' };
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Sign-in and school headers, for requests made outside api() (file uploads). */
+export function authHeaders(): Record<string, string> {
   const headers: Record<string, string> = {};
-  if (body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
   if (schoolId) headers['x-school-id'] = schoolId;
+  return headers;
+}
+
+export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = authHeaders();
+  if (body !== undefined) headers['content-type'] = 'application/json';
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}`, {

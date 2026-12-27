@@ -18,4 +18,8 @@ test('a new school registers, finishes setup and gets the Pro trial', async ({ p
 
   await page.goto('/settings/plan');
   await expect(page.getByText(/trial/i).first()).toBeVisible();
+
+  await page.click('nav >> text=Help');
+  await expect(page.getByText('How do I record a fee payment?')).toBeVisible();
+  await expect(page.getByRole('link', { name: /WhatsApp/ })).toBeVisible();
 });

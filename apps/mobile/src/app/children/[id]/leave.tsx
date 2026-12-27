@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { api, errorText, FormError } from '../../../lib/api';
 import { useLoad } from '../../../lib/parent';
+import { OpenFile, PhotoPicker } from '../../../lib/files';
 import { Button, Card, ErrorText, Field, H2, Loading, Muted, s, Screen } from '../../../lib/ui';
 
 interface LeaveRequest {
@@ -11,6 +12,7 @@ interface LeaveRequest {
   toDate: string;
   dayPart: 'full' | 'first_half' | 'second_half';
   reason: string;
+  hasAttachment?: boolean;
   status: 'waiting' | 'approved' | 'rejected' | 'cancelled' | 'recorded';
   decisionNote: string | null;
 }
@@ -39,6 +41,7 @@ export default function Leave() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ from: '', to: '', half: false, reason: '' });
   const [formError, setFormError] = useState('');
+  const [note, setNote] = useState<string | null>(null);
 
   async function send() {
     setFormError('');
@@ -51,8 +54,10 @@ export default function Leave() {
         ...(toDate && !form.half ? { toDate } : {}),
         dayPart: form.half ? 'first_half' : 'full',
         reason: form.reason,
+        ...(note ? { attachmentFileId: note } : {}),
       });
       setAdding(false);
+      setNote(null);
       setForm({ from: '', to: '', half: false, reason: '' });
       await reload();
     } catch (err) {
@@ -103,6 +108,12 @@ export default function Leave() {
             onChangeText={(v) => setForm({ ...form, reason: v })}
             multiline
           />
+          <PhotoPicker
+            kind="leave_document"
+            label="Photo of a note or doctor's letter (optional)"
+            fileId={note}
+            onChange={setNote}
+          />
           <Muted>The class teacher approves it; the days then show as Leave.</Muted>
           <Button title="Send to the class teacher" onPress={() => void send()} />
           <Button kind="link" title="Cancel" onPress={() => setAdding(false)} />
@@ -119,6 +130,9 @@ export default function Leave() {
             {r.dayPart !== 'full' ? ' (half day)' : ''}
           </Text>
           <Text>{r.reason}</Text>
+          {r.hasAttachment && (
+            <OpenFile path={`/v1/leave-requests/${r.id}/attachment`} label="Open the note" />
+          )}
           <Muted>{STATUS[r.status]}</Muted>
           {r.decisionNote && <Muted>{r.decisionNote}</Muted>}
           {(r.status === 'waiting' || r.status === 'approved') && (

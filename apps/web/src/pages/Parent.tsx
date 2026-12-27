@@ -70,6 +70,7 @@ export function ParentShell({
           <NavLink to="/notices">Notices</NavLink>
           <NavLink to="/concerns">Concerns</NavLink>
           <NavLink to="/privacy">Privacy</NavLink>
+          <NavLink to="/help">Help</NavLink>
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           <button className="link" onClick={() => void signOut()}>
             Sign out

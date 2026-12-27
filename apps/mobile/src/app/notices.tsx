@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { api } from '../lib/api';
+import { OpenFile } from '../lib/files';
 import { useLoad } from '../lib/parent';
 import { Card, colors, ErrorText, Loading, Muted, Screen } from '../lib/ui';
 
@@ -11,6 +12,8 @@ interface Item {
   read: boolean;
   createdAt: string;
   postedByName: string | null;
+  noticeId: string | null;
+  hasAttachment: boolean;
 }
 
 /** Notices and alerts from the school (FR-NOT-01, 03 to 05). */
@@ -49,6 +52,9 @@ export default function Notices() {
                 {i.postedByName ? ` · ${i.postedByName}` : ''}
               </Muted>
               {open === i.id && <Text style={{ marginTop: 6 }}>{i.body}</Text>}
+              {open === i.id && i.hasAttachment && i.noticeId && (
+                <OpenFile path={`/v1/notices/${i.noticeId}/attachment`} label="Open attachment" />
+              )}
             </Card>
           </Pressable>
         );

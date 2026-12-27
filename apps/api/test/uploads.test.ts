@@ -136,6 +136,14 @@ describe('attachments and photos', () => {
     expect(got.headers['content-type']).toBe('application/pdf');
     expect(got.rawPayload.equals(PDF)).toBe(true);
     expect((await call(otherParent, 'GET', `/notices/${id}/attachment`)).statusCode).toBe(403);
+    // The app gets a short-lived link it can hand to the phone's viewer.
+    const link = (await call(parent, 'GET', `/notices/${id}/attachment?link=1`)).json();
+    expect(link.mime).toBe('application/pdf');
+    const opened = await h.app.inject({ method: 'GET', url: link.url });
+    expect(opened.statusCode).toBe(200);
+    expect(opened.rawPayload.equals(PDF)).toBe(true);
+    const tampered = await h.app.inject({ method: 'GET', url: `${link.url.slice(0, -4)}AAAA` });
+    expect(tampered.statusCode).toBe(404);
   });
 
   it('a concern photo is seen by the parent and the class teacher only', async () => {

@@ -29,6 +29,7 @@ function ChildList() {
         <Button kind="secondary" title="Notices" onPress={() => router.push('/notices')} />
         <Button kind="secondary" title="Concerns" onPress={() => router.push('/concerns')} />
         <Button kind="secondary" title="Privacy" onPress={() => router.push('/privacy')} />
+        <Button kind="secondary" title="Help" onPress={() => router.push('/help')} />
       </View>
       <ErrorText>{error}</ErrorText>
       {!kids && !error && <Loading />}

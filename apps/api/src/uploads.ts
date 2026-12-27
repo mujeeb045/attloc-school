@@ -87,7 +87,14 @@ export async function ownUpload(tx: Tx, auth: Auth, fileId: string, kind: Upload
   if (!f) throw badRequest('That file was not found. Please upload it again.');
 }
 
-/** Send a stored file to someone the caller's route has already allowed. */
+/** How long a file link for the Android app works (it opens the file in the phone's viewer). */
+export const FILE_LINK_MINUTES = 5;
+
+/**
+ * Send a stored file to someone the caller's route has already allowed. With ?link=1 the
+ * answer is instead a short-lived link that opens the file without signing in, for the
+ * Android app to hand to the phone's own viewer.
+ */
 export async function sendFile(
   app: FastifyInstance,
   tx: Tx,
@@ -97,6 +104,22 @@ export async function sendFile(
 ) {
   const [f] = fileId ? await tx.select().from(storedFile).where(eq(storedFile.id, fileId)) : [];
   if (!f) return reply.code(404).send({ error: 'not_found', message: 'No file.' });
+  if ((reply.request.query as { link?: string } | undefined)?.link === '1') {
+    const exp = Date.now() + FILE_LINK_MINUTES * 60_000;
+    const token = app.cipher
+      .encryptBytes(Buffer.from(`${f.schoolId}|${f.id}|${exp}`))
+      .toString('base64url');
+    return { url: `/v1/public/files?t=${token}`, mime: f.mime };
+  }
+  return streamFile(app, reply, f, cache);
+}
+
+async function streamFile(
+  app: FastifyInstance,
+  reply: FastifyReply,
+  f: typeof storedFile.$inferSelect,
+  cache: string,
+) {
   const bytes = app.cipher.decryptBytes(await app.fileStore.get(f.storageKey));
   return reply
     .header('content-type', f.mime)
@@ -107,4 +130,27 @@ export async function sendFile(
       `inline; filename="${(f.name ?? 'file').replace(/[^\w.\- ]/g, '_')}"`,
     )
     .send(bytes);
+}
+
+/** Open a file from a short-lived link made by sendFile (no sign-in; the link is the key). */
+export async function publicFileRoutes(app: FastifyInstance) {
+  app.get('/public/files', async (req, reply) => {
+    const token = String((req.query as { t?: string }).t ?? '');
+    let parts: string[];
+    try {
+      parts = app.cipher.decryptBytes(Buffer.from(token, 'base64url')).toString().split('|');
+    } catch {
+      return reply.code(404).send({ error: 'not_found', message: 'This link is not valid.' });
+    }
+    const [schoolId, fileId, exp] = parts;
+    if (!schoolId || !fileId || !(Number(exp) > Date.now())) {
+      return reply.code(410).send({ error: 'expired', message: 'This link has expired.' });
+    }
+    const [f] = await app.platformDb
+      .select()
+      .from(storedFile)
+      .where(and(eq(storedFile.id, fileId), eq(storedFile.schoolId, schoolId)));
+    if (!f) return reply.code(404).send({ error: 'not_found', message: 'No file.' });
+    return streamFile(app, reply, f, 'private, no-store');
+  });
 }

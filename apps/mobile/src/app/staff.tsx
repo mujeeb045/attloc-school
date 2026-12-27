@@ -74,6 +74,7 @@ export default function StaffHome() {
         Applying for your own leave, posting notices, fees and reports are on the Attloc website for
         now.
       </Muted>
+      <Button kind="secondary" title="Help" onPress={() => router.push('/help')} />
       <Button
         kind="link"
         title="Sign out"

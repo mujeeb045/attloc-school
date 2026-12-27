@@ -147,6 +147,16 @@ describe('Super Admin changes a school plan', () => {
     ).toBe(403);
     const list = (await call(owner, 'GET', '/platform/schools')).json();
     expect(list.find((s: { id: string }) => s.id === other.schoolId).plan.code).toBe('pro_300');
+
+    // Super Admin dashboard (FR-DSH-04): counts the plan and its monthly value.
+    expect((await call(admin, 'GET', '/platform/dashboard')).statusCode).toBe(403);
+    const dash = (await call(owner, 'GET', '/platform/dashboard')).json();
+    expect(dash.schools).toBeGreaterThanOrEqual(2);
+    expect(dash.byPlan.find((p: { code: string }) => p.code === 'pro_300').schools).toBeGreaterThan(
+      0,
+    );
+    expect(dash.mrrPaise).toBeGreaterThan(0);
+    expect(dash.messagesThisMonth).toBeTypeOf('object');
   });
 
   it('charges no GST while Attloc has no GSTIN, without touching earlier invoices', async () => {

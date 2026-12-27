@@ -36,6 +36,7 @@ export default function RootLayout() {
         <Stack.Screen name="checkin" options={{ title: 'Check in' }} />
         <Stack.Screen name="approvals" options={{ title: 'Approvals' }} />
         <Stack.Screen name="privacy" options={{ title: 'Privacy' }} />
+        <Stack.Screen name="help" options={{ title: 'Help' }} />
       </Stack>
     </SessionProvider>
   );

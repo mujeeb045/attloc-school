@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { api, errorText } from '../lib/api';
+import { OpenFile } from '../lib/files';
 import { useLoad } from '../lib/parent';
 import { Button, Card, ErrorText, Field, Loading, Muted, s, Screen } from '../lib/ui';
 
@@ -13,6 +14,7 @@ interface Request {
   toDate: string;
   dayPart: string;
   reason: string;
+  hasAttachment?: boolean;
   status: string;
   appliedByName: string | null;
 }
@@ -58,6 +60,9 @@ export default function LeaveRequests() {
             {r.dayPart !== 'full' ? ' (half day)' : ''}
           </Text>
           <Text>{r.reason}</Text>
+          {r.hasAttachment && (
+            <OpenFile path={`/v1/leave-requests/${r.id}/attachment`} label="Open the note" />
+          )}
           {r.appliedByName && <Muted>Asked by {r.appliedByName}</Muted>}
           {rejecting === r.id ? (
             <>
