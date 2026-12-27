@@ -1,4 +1,6 @@
 import { dataRoutes } from './modules/data/routes.js';
+import { uploadRoutes } from './modules/uploads/routes.js';
+import { publicFileRoutes } from './uploads.js';
 import { createHash } from 'node:crypto';
 import cookie from '@fastify/cookie';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -144,6 +146,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.register(platformSchoolRoutes, { prefix: '/v1' });
   app.register(rolloverRoutes, { prefix: '/v1' });
   app.register(dataRoutes, { prefix: '/v1' });
+  app.register(uploadRoutes, { prefix: '/v1' });
+  app.register(publicFileRoutes, { prefix: '/v1' });
 
   return app;
 }

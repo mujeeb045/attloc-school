@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { api, errorText } from '../../lib/api';
 import { CATEGORY, STATUS, useLoad } from '../../lib/parent';
+import { OpenFile } from '../../lib/files';
 import { Button, Card, colors, ErrorText, Field, H2, Loading, Muted, Screen } from '../../lib/ui';
 
 interface Full {
   id: string;
   title: string;
   description: string;
+  hasPhoto: boolean;
   category: string;
   status: string;
   studentName: string;
@@ -44,6 +46,7 @@ export default function ConcernThread() {
           {c.studentName} · {CATEGORY[c.category]} · {STATUS[c.status]}
         </Muted>
         <Text style={{ marginTop: 6 }}>{c.description}</Text>
+        {c.hasPhoto && <OpenFile path={`/v1/concerns/${id}/photo`} label="Open the photo" />}
       </Card>
       {c.messages.map((m) => (
         <Card key={m.id}>

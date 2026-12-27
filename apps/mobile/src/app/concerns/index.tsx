@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { api, errorText } from '../../lib/api';
 import { CATEGORY, fullName, STATUS, useLoad, type Child } from '../../lib/parent';
+import { PhotoPicker } from '../../lib/files';
 import { Button, Card, ErrorText, Field, H2, Loading, Muted, s, Screen } from '../../lib/ui';
 
 interface Row {
@@ -26,6 +27,7 @@ export default function Concerns() {
     description: '',
   });
   const [formError, setFormError] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
 
   async function raise() {
     setFormError('');
@@ -33,8 +35,10 @@ export default function Concerns() {
       const c = await api<{ id: string }>('POST', '/v1/concerns', {
         ...form,
         studentId: form.studentId || kids?.[0]?.id,
+        ...(photo ? { photoFileId: photo } : {}),
       });
       setAdding(false);
+      setPhoto(null);
       setForm({ studentId: '', category: 'academics', title: '', description: '' });
       await reload();
       router.push(`/concerns/${c.id}`);
@@ -89,6 +93,12 @@ export default function Concerns() {
             value={form.description}
             multiline
             onChangeText={(v) => setForm({ ...form, description: v })}
+          />
+          <PhotoPicker
+            kind="photo"
+            label="Add a photo (optional)"
+            fileId={photo}
+            onChange={setPhoto}
           />
           <Button title="Send to the school" onPress={() => void raise()} />
           <Button kind="link" title="Cancel" onPress={() => setAdding(false)} />

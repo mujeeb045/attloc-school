@@ -1,8 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import {
+  and,
   auditLog,
   billingPayment,
+  gt,
+  gte,
+  inArray,
+  message,
+  sql,
   countedStudents,
   currentPlan,
   desc,
@@ -67,6 +73,65 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
         students: await countedStudents(db, s.id),
       })),
     );
+  });
+
+  /** Super Admin dashboard (FR-DSH-04): schools by plan, conversions, MRR, message volume. */
+  app.get('/platform/dashboard', view, async () => {
+    const today = todayIst();
+    const monthStart = `${today.slice(0, 7)}-01`;
+    const schools = await db
+      .select({ id: school.id })
+      .from(school)
+      .where(sql`${school.status} <> 'deleted'`);
+    const byPlan: Record<string, { name: string; schools: number; trial: number }> = {};
+    let mrrPaise = 0;
+    for (const s of schools) {
+      const p = await currentPlan(db, s.id, today);
+      const row = (byPlan[p.code] ??= { name: p.name, schools: 0, trial: 0 });
+      row.schools += 1;
+      if (p.status === 'trial') row.trial += 1;
+      if (p.status === 'active' && p.subscriptionId) {
+        const [sub] = await db
+          .select({
+            price: schoolSubscription.pricePaise,
+            discount: schoolSubscription.discountPaise,
+          })
+          .from(schoolSubscription)
+          .where(eq(schoolSubscription.id, p.subscriptionId));
+        if (sub) mrrPaise += Math.round((sub.price - sub.discount) / 12);
+      }
+    }
+    // Conversion: schools that had a trial and later paid for a plan.
+    const [conv] = await db
+      .select({
+        trialled: sql<number>`count(distinct ${schoolSubscription.schoolId}) filter (where ${schoolSubscription.source} = 'trial')`,
+        paid: sql<number>`count(distinct ${schoolSubscription.schoolId}) filter (where ${schoolSubscription.pricePaise} > 0 and ${schoolSubscription.schoolId} in (select school_id from school_subscription where source = 'trial'))`,
+      })
+      .from(schoolSubscription);
+    const messages = await db
+      .select({ channel: message.channel, count: sql<number>`count(*)::int` })
+      .from(message)
+      .where(
+        and(
+          inArray(message.status, ['sent', 'delivered']),
+          gte(message.sentAt, new Date(`${monthStart}T00:00:00+05:30`)),
+        ),
+      )
+      .groupBy(message.channel);
+    const [newSchools] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(school)
+      .where(gt(school.createdAt, new Date(`${monthStart}T00:00:00+05:30`)));
+    return {
+      month: today.slice(0, 7),
+      schools: schools.length,
+      newThisMonth: newSchools?.count ?? 0,
+      byPlan: Object.entries(byPlan).map(([code, v]) => ({ code, ...v })),
+      trialled: Number(conv?.trialled ?? 0),
+      convertedFromTrial: Number(conv?.paid ?? 0),
+      mrrPaise,
+      messagesThisMonth: Object.fromEntries(messages.map((m) => [m.channel, m.count])),
+    };
   });
 
   app.get('/platform/schools/:id', view, async (req) => {

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { formatRupees } from '@attloc/shared';
+import { AttachPicker } from '../Attach';
 import { api, errorText } from '../api';
 import { ConsentForm, PrivacySettings, useConsent } from './Privacy';
 import { useSession } from '../session';
@@ -69,6 +70,7 @@ export function ParentShell({
           <NavLink to="/notices">Notices</NavLink>
           <NavLink to="/concerns">Concerns</NavLink>
           <NavLink to="/privacy">Privacy</NavLink>
+          <NavLink to="/help">Help</NavLink>
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
           <button className="link" onClick={() => void signOut()}>
             Sign out
@@ -400,6 +402,7 @@ export function ParentConcerns() {
     title: '',
     description: '',
   });
+  const [photo, setPhoto] = useState<string | null>(null);
   useEffect(() => {
     api<{ concerns: ConcernRow[] }>('GET', '/v1/concerns?status=all')
       .then((r) => setRows(r.concerns))
@@ -413,8 +416,10 @@ export function ParentConcerns() {
       const c = await api<{ id: string }>('POST', '/v1/concerns', {
         ...form,
         studentId: form.studentId || kids?.[0]?.id,
+        ...(photo ? { photoFileId: photo } : {}),
       });
       setAdding(false);
+      setPhoto(null);
       setForm({ studentId: '', category: 'academics', title: '', description: '' });
       setOpen(c.id);
     } catch (err) {
@@ -505,6 +510,13 @@ export function ParentConcerns() {
               onChange={(e) => setForm({ ...form, description: e.target.value })}
             />
           </div>
+          <AttachPicker
+            kind="photo"
+            photosOnly
+            label="Add a photo (optional)"
+            fileId={photo}
+            onChange={setPhoto}
+          />
           <button className="primary" type="submit">
             Send to the school
           </button>{' '}

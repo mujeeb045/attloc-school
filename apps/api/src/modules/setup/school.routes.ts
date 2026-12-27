@@ -4,6 +4,7 @@ import { eq, school } from '@attloc/db';
 import { ADMIN, authOf, requireRole, STAFF } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { notFound } from '../../errors.js';
+import { ownUpload, sendFile } from '../../uploads.js';
 
 const optionalText = z.string().trim().max(200).nullable().optional();
 
@@ -39,6 +40,8 @@ const schoolProfile = z
       .optional(),
     email: z.email().nullable().optional(),
     classLabel: z.enum(['class', 'std', 'grade']),
+    /** Uploaded first (POST /uploads?kind=logo); null removes the logo. */
+    logoFileId: z.uuid().nullable(),
   })
   .partial()
   .refine((v) => v.board !== 'state' || v.boardName !== null, {
@@ -73,9 +76,23 @@ export async function schoolRoutes(app: FastifyInstance): Promise<void> {
     return row;
   });
 
+  /** The logo, for everyone in the school (receipts, app header). */
+  app.get('/school/logo', { preHandler: requireRole([...STAFF, 'parent']) }, async (req, reply) =>
+    inSchool(app, req, async (tx) => {
+      const [row] = await tx.select({ logo: school.logoFileId }).from(school);
+      return sendFile(app, tx, reply, row?.logo ?? null, 'private, max-age=3600');
+    }),
+  );
+
   app.patch('/school', { preHandler: requireRole(ADMIN) }, async (req) => {
     const changes = schoolProfile.parse(req.body);
     return inSchool(app, req, async (tx) => {
+      if (changes.logoFileId) {
+        const [now] = await tx.select({ logo: school.logoFileId }).from(school);
+        if (now?.logo !== changes.logoFileId) {
+          await ownUpload(tx, authOf(req), changes.logoFileId, 'logo');
+        }
+      }
       const [row] = await tx
         .update(school)
         .set({ ...changes, ...stamp(req, 'update') })

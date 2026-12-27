@@ -9,6 +9,7 @@ import {
   type Section,
 } from '../api';
 import { BOARDS, SATURDAY_RULES, STANDARD_CLASSES, STATES } from './options';
+import { AttachPicker, SchoolLogo } from '../Attach';
 
 const STEPS = [
   { path: '/setup/profile', label: '1. School profile' },
@@ -71,6 +72,7 @@ function useSaving() {
 export function SetupProfile() {
   const navigate = useNavigate();
   const [school, setSchool] = useState<School | null>(null);
+  const [logoVersion, setLogoVersion] = useState('');
   const { error, busy, run } = useSaving();
 
   useEffect(() => {
@@ -98,6 +100,23 @@ export function SetupProfile() {
     <SetupShell>
       <form className="card" onSubmit={save}>
         <h1>School profile</h1>
+        <div className="field">
+          <label>Logo (shown on receipts)</label>
+          <SchoolLogo version={logoVersion} />
+          <AttachPicker
+            kind="logo"
+            photosOnly
+            label="Upload the school logo"
+            fileId={null}
+            onChange={(fileId) => {
+              if (!fileId) return;
+              void run(async () => {
+                await api('PATCH', '/v1/school', { logoFileId: fileId });
+                setLogoVersion(fileId);
+              });
+            }}
+          />
+        </div>
         <div className="hint">These details appear on receipts and in the parent app.</div>
         <div className="row">
           <div className="field">

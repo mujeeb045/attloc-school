@@ -1,3 +1,5 @@
+import { Help } from './pages/Help';
+import { PlatformDashboard } from './pages/PlatformDashboard';
 import { Link, Navigate, NavLink, Route, Routes } from 'react-router';
 import { useSession } from './session';
 import { ClassesTeachers } from './pages/ClassesTeachers';
@@ -70,7 +72,8 @@ function Shell({ children }: { children: React.ReactNode }) {
           {isAdmin && <NavLink to="/settings/data">Data and privacy</NavLink>}
           {isAdmin && <NavLink to="/settings/audit-log">Audit log</NavLink>}
           {me && me.memberships.length > 1 && <Link to="/schools">Switch school</Link>}
-          {me?.platformRole && <a href="/platform/plans">Super Admin</a>}
+          {me?.platformRole && <a href="/platform">Super Admin</a>}
+          <NavLink to="/help">Help</NavLink>
           <button className="link" onClick={() => void signOut()}>
             Sign out
           </button>
@@ -124,6 +127,9 @@ function PlatformShell() {
       <div className="topbar">
         <div className="title">Attloc · Super Admin</div>
         <nav className="nav" aria-label="Super Admin">
+          <NavLink to="/platform" end>
+            Overview
+          </NavLink>
           <NavLink to="/platform/schools" end>
             Schools
           </NavLink>
@@ -135,10 +141,11 @@ function PlatformShell() {
         </nav>
       </div>
       <Routes>
+        <Route path="/platform" element={<PlatformDashboard />} />
         <Route path="/platform/plans" element={<PlatformPlans />} />
         <Route path="/platform/schools" element={<PlatformSchools />} />
         <Route path="/platform/schools/:id" element={<PlatformSchool />} />
-        <Route path="*" element={<Navigate to="/platform/schools" replace />} />
+        <Route path="*" element={<Navigate to="/platform" replace />} />
       </Routes>
     </div>
   );
@@ -198,6 +205,7 @@ export function App() {
         />
         <Route path="/notices" element={page(<ParentNotices />)} />
         <Route path="/concerns" element={page(<ParentConcerns />)} />
+        <Route path="/help" element={page(<Help />)} />
         <Route path="/privacy" element={<ParentShell privacy>{null}</ParentShell>} />
         <Route path="/schools" element={<PickSchool />} />
         <Route path="*" element={<Navigate to="/children" replace />} />
@@ -210,6 +218,14 @@ export function App() {
   return (
     <Routes>
       <Route path="/home" element={<Home />} />
+      <Route
+        path="/help"
+        element={
+          <Shell>
+            <Help />
+          </Shell>
+        }
+      />
       <Route path="/schools" element={<PickSchool />} />
       <Route
         path="/attendance"

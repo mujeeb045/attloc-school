@@ -65,7 +65,7 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 }
 
 /** Send a file as the raw request body (document scans). */
-export async function apiUpload(path: string, file: File): Promise<void> {
+export async function apiUpload(path: string, file: File, method = 'PUT'): Promise<unknown> {
   const headers: Record<string, string> = {
     'content-type': file.type,
     'x-file-name': encodeURIComponent(file.name),
@@ -73,7 +73,7 @@ export async function apiUpload(path: string, file: File): Promise<void> {
   const school = currentSchool();
   if (school) headers['x-school-id'] = school;
   const res = await fetch(`${BASE}${path}`, {
-    method: 'PUT',
+    method,
     headers,
     credentials: 'include',
     body: file,
@@ -90,6 +90,16 @@ export async function apiUpload(path: string, file: File): Promise<void> {
           : (data.message ?? 'Upload failed. Please try again.'),
     );
   }
+  return res.json().catch(() => null);
+}
+
+/** Upload a photo or PDF to attach to a notice, concern, leave or the school logo. */
+export async function uploadFile(
+  kind: 'attachment' | 'photo' | 'leave_document' | 'logo',
+  file: File,
+): Promise<string> {
+  const r = (await apiUpload(`/v1/uploads?kind=${kind}`, file, 'POST')) as { fileId: string };
+  return r.fileId;
 }
 
 /** Fetch a file and open it in a new tab. */

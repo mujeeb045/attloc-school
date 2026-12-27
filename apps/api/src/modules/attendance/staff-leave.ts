@@ -30,6 +30,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { todayIst } from '../fees/util.js';
+import { ownUpload, sendFile } from '../../uploads.js';
 
 /*
  * Staff leave (FR-ATT-08). Each school sets its leave types and yearly days. Staff apply
@@ -223,6 +224,7 @@ async function requestRows(tx: Tx, where: ReturnType<typeof and>) {
       days: staffLeaveRequest.days,
       lossOfPayDays: staffLeaveRequest.lossOfPayDays,
       reason: staffLeaveRequest.reason,
+      hasAttachment: sql<boolean>`${staffLeaveRequest.attachmentFileId} is not null`,
       status: staffLeaveRequest.status,
       decisionNote: staffLeaveRequest.decisionNote,
       decidedByName: userAccount.displayName,
@@ -354,6 +356,8 @@ const applyInput = z
     toDate: isoDate.optional(),
     dayPart: z.enum(['full', 'first_half', 'second_half']).default('full'),
     reason: z.string().trim().min(3).max(300),
+    /** Medical certificate or letter, uploaded first (POST /uploads?kind=leave_document). */
+    attachmentFileId: z.uuid().optional(),
     covers: coversInput,
   })
   .refine((v) => !v.toDate || v.toDate >= v.fromDate, {
@@ -521,6 +525,21 @@ export function registerStaffLeave(app: FastifyInstance) {
     });
   });
 
+  /** A leave's letter or certificate: the person on leave and Admins. */
+  app.get('/staff-leave/:id/attachment', { preHandler: ANY_STAFF }, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const auth = authOf(req);
+    return inSchool(app, req, async (tx) => {
+      const [r] = await tx.select().from(staffLeaveRequest).where(eq(staffLeaveRequest.id, id));
+      if (!r) throw notFound('Leave request');
+      const me = await myStaff(tx, auth);
+      if (!auth.roles.includes('admin') && r.staffMemberId !== me?.id) {
+        throw new AppError(403, 'forbidden', 'You cannot see this leave request.');
+      }
+      return sendFile(app, tx, reply, r.attachmentFileId);
+    });
+  });
+
   app.post('/staff-leave', { preHandler: ANY_STAFF }, async (req, reply) => {
     const input = applyInput.parse(req.body);
     const auth = authOf(req);
@@ -565,6 +584,9 @@ export function registerStaffLeave(app: FastifyInstance) {
           ),
         );
       if (overlap) throw badRequest('There is already a leave for some of these days.');
+      if (input.attachmentFileId) {
+        await ownUpload(tx, auth, input.attachmentFileId, 'leave_document');
+      }
 
       // An Admin recording someone else's leave approves it; a lone Admin's own is recorded.
       const status: 'waiting' | 'approved' | 'recorded' = forOther
@@ -583,6 +605,7 @@ export function registerStaffLeave(app: FastifyInstance) {
           dayPart: input.dayPart,
           days,
           reason: input.reason,
+          attachmentFileId: input.attachmentFileId ?? null,
           status,
           appliedByUserId: auth.userId,
           approverUserId: status === 'waiting' ? null : auth.userId,

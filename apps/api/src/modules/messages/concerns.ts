@@ -26,6 +26,7 @@ import { authOf, requireRole, type Auth } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam } from '../setup/common.js';
+import { ownUpload, sendFile } from '../../uploads.js';
 
 /*
  * Parent concerns (FR-NOT-12). A parent raises a concern about their child; it goes to the
@@ -168,6 +169,8 @@ export function registerConcerns(app: FastifyInstance) {
         category: z.enum(CATEGORIES),
         title: z.string().trim().min(3).max(120),
         description: z.string().trim().min(10).max(3000),
+        /** Optional photo, uploaded first through POST /uploads?kind=photo. */
+        photoFileId: z.uuid().optional(),
       })
       .parse(req.body);
     const auth = authOf(req);
@@ -177,6 +180,7 @@ export function registerConcerns(app: FastifyInstance) {
       if (!(await isParentOf(tx, auth, input.studentId))) {
         throw new AppError(403, 'forbidden', 'You can raise a concern only about your own child.');
       }
+      if (input.photoFileId) await ownUpload(tx, auth, input.photoFileId, 'photo');
       const [place] = await tx
         .select({ t: section.classTeacherMembershipId, first: student.firstName })
         .from(enrolment)
@@ -193,6 +197,7 @@ export function registerConcerns(app: FastifyInstance) {
           category: input.category,
           title: input.title,
           description: input.description,
+          photoFileId: input.photoFileId ?? null,
           assignedToMembershipId: place?.t ?? null,
           replyDueAt: dueAfter(now, s.escalateAfterHours),
           ...stamp(req, 'create'),
@@ -288,7 +293,26 @@ export function registerConcerns(app: FastifyInstance) {
           ),
         )
         .orderBy(asc(concernMessage.createdAt));
-      return { ...row, description: c.description, youAre: who, messages: thread };
+      return {
+        ...row,
+        description: c.description,
+        hasPhoto: c.photoFileId !== null,
+        youAre: who,
+        messages: thread,
+      };
+    });
+  });
+
+  app.get('/concerns/:id/photo', { preHandler: ANYONE }, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const auth = authOf(req);
+    return inSchool(app, req, async (tx) => {
+      const [c] = await tx.select().from(concern).where(eq(concern.id, id));
+      if (!c) throw notFound('Concern');
+      if (!(await access(tx, auth, c))) {
+        throw new AppError(403, 'forbidden', 'You cannot see this concern.');
+      }
+      return sendFile(app, tx, reply, c.photoFileId);
     });
   });
 

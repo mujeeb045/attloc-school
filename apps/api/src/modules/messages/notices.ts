@@ -29,6 +29,7 @@ import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { todayIst } from '../fees/util.js';
+import { ownUpload, sendFile } from '../../uploads.js';
 
 /*
  * Notices (FR-NOT-01, CHG-10). Admins post to the whole school, classes, sections, chosen
@@ -51,6 +52,8 @@ const noticeInput = z
     urgent: z.boolean().default(false),
     /** Also send on WhatsApp now (Pro), one credit per parent. */
     whatsapp: z.boolean().default(false),
+    /** A photo or PDF uploaded first through POST /uploads?kind=attachment. */
+    attachmentFileId: z.uuid().optional(),
   })
   .refine(
     (v) => !['classes', 'sections', 'students'].includes(v.audience) || v.audienceIds.length > 0,
@@ -180,6 +183,9 @@ export function registerNotices(app: FastifyInstance) {
           `WhatsApp to ${paid.parents} parents needs ${paid.whatsappCredits} credits and the school has ${paid.credits}. Buy a top-up in Settings > Plan and billing, or send in the app only.`,
         );
       }
+      if (input.attachmentFileId) {
+        await ownUpload(tx, auth, input.attachmentFileId, 'attachment');
+      }
       const isAdmin = auth.roles.includes('admin');
       const [n] = await tx
         .insert(notice)
@@ -192,6 +198,7 @@ export function registerNotices(app: FastifyInstance) {
           expiresOn: input.expiresOn ?? null,
           postedBy: auth.userId,
           postedAs: isAdmin ? 'admin' : 'teacher',
+          attachmentFileId: input.attachmentFileId ?? null,
           recipientCount: list.length,
           ...stamp(req, 'create'),
         })
@@ -313,6 +320,26 @@ export function registerNotices(app: FastifyInstance) {
     });
   });
 
+  /** A notice's attachment: for the office, the sender and everyone it was sent to. */
+  app.get('/notices/:id/attachment', { preHandler: ANYONE }, async (req, reply) => {
+    const { id } = idParam.parse(req.params);
+    const auth = authOf(req);
+    return inSchool(app, req, async (tx) => {
+      const [n] = await tx.select().from(notice).where(eq(notice.id, id));
+      if (!n) throw notFound('Notice');
+      const office = auth.roles.includes('admin') || auth.roles.includes('accountant');
+      if (!office && n.postedBy !== auth.userId) {
+        const [m] = await tx
+          .select({ id: message.id })
+          .from(message)
+          .where(and(eq(message.noticeId, id), eq(message.userId, auth.userId)))
+          .limit(1);
+        if (!m) throw new AppError(403, 'forbidden', 'This notice was not sent to you.');
+      }
+      return sendFile(app, tx, reply, n.attachmentFileId);
+    });
+  });
+
   /* ---- Inbox: for parents and staff alike ---- */
 
   app.get('/inbox', { preHandler: ANYONE }, async (req) => {
@@ -327,6 +354,7 @@ export function registerNotices(app: FastifyInstance) {
           body: sql<string>`coalesce(${notice.body}, ${message.body})`,
           createdAt: message.createdAt,
           postedByName: userAccount.displayName,
+          hasAttachment: sql<boolean>`${notice.attachmentFileId} is not null`,
           read: sql<boolean>`(${noticeRead.id} is not null or ${message.readAt} is not null)`,
           studentName: sql<
             string | null

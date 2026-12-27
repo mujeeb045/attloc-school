@@ -30,6 +30,14 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Attloc uses your photos so you can attach a photo to a concern or a leave note.",
+          "cameraPermission": "Attloc uses the camera so you can photograph a leave note or a concern.",
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "attloc"

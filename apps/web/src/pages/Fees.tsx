@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatRupees, parseRupees } from '@attloc/shared';
+import { SchoolLogo } from '../Attach';
 import { api, errorText, tabFromUrl } from '../api';
 import { OnlinePaymentsCheck } from './OnlinePayments';
 
@@ -814,7 +815,8 @@ export function Receipt({
           </div>
         )}
         <div className="receipt-head">
-          <div>
+          <SchoolLogo />
+          <div style={{ flex: 1 }}>
             <h1>{r.schoolName}</h1>
             <div className="hint">
               {[r.schoolAddress, r.schoolCity].filter(Boolean).join(', ')}
