@@ -166,6 +166,18 @@ In the Razorpay dashboard, add the webhook
 `https://app.attloc.com/api/v1/public/gateway/webhook` for the `payment.captured` and
 `order.paid` events. Put its secret in `RAZORPAY_WEBHOOK_SECRET` and restart the API.
 
+At launch Razorpay takes only Attloc's own plan invoices. Parents pay school fees by UPI
+straight to the school (`FEES_BY_GATEWAY=off`):
+
+1. The school's Admin opens Settings > Plan > Online payments and saves the school's UPI ID
+   (for example from the bank's or PhonePe Business app) and the name parents should see.
+   UPI needs the Pro plan.
+2. Parents see a QR code and an "Open my UPI app" button with the amount filled in. After
+   paying they type the 12-digit UPI reference number or add a screenshot.
+3. The office opens Fees > UPI payments to check, finds the amount in the school's bank
+   statement or UPI app, and presses Confirm. Only then is the receipt made and the dues
+   cleared. A screenshot alone is never proof; a reference number already used is refused.
+
 ## 6. Backups and the restore drill (before G4)
 
 - The managed database takes automatic daily snapshots, kept for 7 days.

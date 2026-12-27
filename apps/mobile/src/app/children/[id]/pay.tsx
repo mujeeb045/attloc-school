@@ -14,6 +14,7 @@ import {
   type Started,
 } from '../../../lib/pay';
 import { Button, Card, ErrorText, Field, H2, Loading, Muted, Screen } from '../../../lib/ui';
+import { UpiPay } from '../../../lib/upiPay';
 
 /** Pay fees online (FR-FEE-10/11, CHG-14 confirm before paying, CHG-19 charges). */
 export default function PayScreen() {
@@ -152,6 +153,9 @@ export default function PayScreen() {
   if (!info) {
     return <Screen>{error ? <ErrorText>{error}</ErrorText> : <Loading />}</Screen>;
   }
+  // At launch parents pay the school's UPI ID directly; the gateway is switched off.
+  if (info.upi?.available && info.dues.length > 0)
+    return <UpiPay studentId={id} dues={info.dues} />;
   if (!info.available || info.dues.length === 0) {
     return (
       <Screen>
@@ -159,7 +163,7 @@ export default function PayScreen() {
           <Muted>
             {info.dues.length === 0
               ? 'Nothing to pay right now.'
-              : (info.reason ?? 'Pay at the school office.')}
+              : (info.upi?.reason ?? info.reason ?? 'Pay at the school office.')}
           </Muted>
         </Card>
       </Screen>

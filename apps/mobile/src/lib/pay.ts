@@ -18,6 +18,8 @@ export const METHOD: Record<Method, string> = {
 export interface PayInfo {
   available: boolean;
   reason: string | null;
+  /** Direct UPI to the school (the way parents pay at launch). */
+  upi?: { available: boolean; reason: string | null; payeeName: string };
   feeBearer: 'school' | 'parents' | 'parents_cards_only';
   ratesBps: Record<Method, number>;
   dues: { id: string; label: string; dueOn: string; outstandingPaise: number }[];

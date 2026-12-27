@@ -58,6 +58,11 @@ export interface AppDeps {
   trustProxy?: string | boolean;
   /** Backup SMS for sign-in codes (Firebase) and its daily limit; off without a verifier. */
   smsBackup?: SmsBackupOptions;
+  /**
+   * Parents paying fees through the payment gateway (Razorpay). Off at launch: parents pay
+   * the school's UPI ID directly (decided 27 Dec 2026). Attloc's own invoices still use it.
+   */
+  feesByGateway?: boolean;
 }
 
 declare module 'fastify' {
@@ -68,6 +73,7 @@ declare module 'fastify' {
     fileStore: FileStore;
     seller: Seller;
     gateway: PaymentGateway;
+    feesByGateway: boolean;
     smsBackupToday: () => Promise<{ sent: number; limit: number; on: boolean }>;
   }
 }
@@ -131,6 +137,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     deps.now,
     deps.smsBackup ?? {},
   );
+  app.decorate('feesByGateway', deps.feesByGateway ?? false);
   app.decorate('smsBackupToday', () => authService.smsBackupToday());
   const authenticate = deps.authenticate ?? sessionAuthenticate(authService);
   app.addHook('onRequest', async (req) => {

@@ -75,6 +75,7 @@ const app = buildApp({
   secureCookies: config.NODE_ENV !== 'development',
   logLevel: config.LOG_LEVEL,
   trustProxy: config.TRUST_PROXY,
+  feesByGateway: config.FEES_BY_GATEWAY === 'on',
   smsBackup: {
     verifier: config.FIREBASE_PROJECT_ID
       ? new FirebasePhoneVerifier(config.FIREBASE_PROJECT_ID)

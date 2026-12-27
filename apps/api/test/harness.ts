@@ -43,6 +43,8 @@ export async function startHarness(
     secureCookies: false,
     now: () => new Date(Date.now() + offset),
     ...(opts.smsBackup ? { smsBackup: opts.smsBackup } : {}),
+    // The gateway tests still cover Razorpay fee payment, switched off in production.
+    feesByGateway: true,
     ...(opts.realSignIn
       ? {}
       : {
