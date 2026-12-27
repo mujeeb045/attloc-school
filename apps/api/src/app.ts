@@ -12,7 +12,7 @@ import { registerErrorHandler } from './errors.js';
 import { sessionAuthenticate } from './modules/auth/authenticate.js';
 import type { OtpSender } from './modules/auth/otp-sender.js';
 import { authRoutes } from './modules/auth/routes.js';
-import { AuthService } from './modules/auth/service.js';
+import { AuthService, type SmsBackupOptions } from './modules/auth/service.js';
 import { setupModule } from './modules/setup/index.js';
 import { staffRoutes } from './modules/staff/routes.js';
 import { studentRoutes } from './modules/students/routes.js';
@@ -56,6 +56,8 @@ export interface AppDeps {
    * Default: only a proxy on this machine (nginx), so callers cannot fake their IP.
    */
   trustProxy?: string | boolean;
+  /** Backup SMS for sign-in codes (Firebase) and its daily limit; off without a verifier. */
+  smsBackup?: SmsBackupOptions;
 }
 
 declare module 'fastify' {
@@ -66,6 +68,7 @@ declare module 'fastify' {
     fileStore: FileStore;
     seller: Seller;
     gateway: PaymentGateway;
+    smsBackupToday: () => Promise<{ sent: number; limit: number; on: boolean }>;
   }
 }
 
@@ -121,7 +124,14 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
   });
 
-  const authService = new AuthService(deps.platformDb, deps.otpSender, deps.authSecret, deps.now);
+  const authService = new AuthService(
+    deps.platformDb,
+    deps.otpSender,
+    deps.authSecret,
+    deps.now,
+    deps.smsBackup ?? {},
+  );
+  app.decorate('smsBackupToday', () => authService.smsBackupToday());
   const authenticate = deps.authenticate ?? sessionAuthenticate(authService);
   app.addHook('onRequest', async (req) => {
     req.auth = await authenticate(req);

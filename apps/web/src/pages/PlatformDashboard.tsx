@@ -13,6 +13,7 @@ interface Dashboard {
   convertedFromTrial: number;
   mrrPaise: number;
   messagesThisMonth: Partial<Record<'push' | 'whatsapp' | 'sms' | 'email', number>>;
+  smsBackupToday: { sent: number; limit: number; on: boolean };
 }
 
 const CHANNEL = { push: 'App notifications', whatsapp: 'WhatsApp', sms: 'SMS', email: 'Email' };
@@ -80,6 +81,12 @@ export function PlatformDashboard() {
           ))}
         </tbody>
       </table>
+      <h2>Sign-in codes by SMS today</h2>
+      <p>
+        {d.smsBackupToday.on
+          ? `${d.smsBackupToday.sent} of ${d.smsBackupToday.limit} backup SMS used (about ₹6 each; the first 10 a day are free). Codes go on WhatsApp first.`
+          : 'The SMS backup is off. Codes go on WhatsApp only.'}
+      </p>
     </div>
   );
 }

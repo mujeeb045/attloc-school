@@ -30,6 +30,16 @@ const envSchema = z
     WHATSAPP_PHONE_NUMBER_ID: z.string().default(''),
     WHATSAPP_TOKEN: z.string().default(''),
     WHATSAPP_OTP_TEMPLATE: z.string().default('attloc_otp'),
+    /**
+     * Backup SMS for sign-in codes through Firebase phone sign-in (project attloc-e323b).
+     * Empty = off. Google charges for every SMS, so SMS_BACKUP_DAILY_LIMIT caps the whole
+     * platform per day (change it here and restart; no new release needed).
+     */
+    FIREBASE_PROJECT_ID: z.string().default(''),
+    SMS_BACKUP_DAILY_LIMIT: z.coerce.number().int().min(0).default(30),
+    /** Where alerts go (the SMS backup's daily limit is reached). Needs EMAIL_FROM in SES. */
+    ALERT_EMAIL: z.string().default(''),
+    EMAIL_FROM: z.string().default(''),
     MSG91_AUTH_KEY: z.string().default(''),
     SMS_TEMPLATES: z.string().default('{}'),
     DATA_KEY: z.string().min(32, 'DATA_KEY must be at least 32 characters'),

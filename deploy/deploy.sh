@@ -15,7 +15,13 @@ echo "== Deploying $(as_attloc git -C "$APP" log --oneline -1)"
 
 cd "$APP"
 as_attloc corepack pnpm install --frozen-lockfile
-as_attloc corepack pnpm -r build
+# Public Firebase settings for the web app's SMS backup, if set (sudo drops the environment,
+# so they are passed on the command line).
+web_env=()
+if [ -f /etc/attloc/web.env ]; then
+  mapfile -t web_env < <(grep -E '^VITE_[A-Z_]+=' /etc/attloc/web.env)
+fi
+as_attloc env "${web_env[@]}" corepack pnpm -r build
 
 echo "== Database migrations (schema owner)"
 set -a; # shellcheck disable=SC1091

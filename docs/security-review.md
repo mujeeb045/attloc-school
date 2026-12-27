@@ -38,6 +38,18 @@ window for code that changes after this date.
 5. **Android checkout page (low, hardening).** Values put into the payment page's script are
    escaped, so they can't close the script tag early.
 
+## Added after the pass (27 Dec): WhatsApp codes and the SMS backup
+
+- Sign-in codes now go on WhatsApp (authentication template). The SMS backup uses Firebase
+  phone sign-in. The server checks Firebase's ID token itself: Google's signature, our
+  project, a phone sign-in, done within the last 10 minutes, and the same number as the open
+  challenge. The token stands in for the code, and the challenge's 5-try limit still applies.
+- Paid SMS is limited per challenge (2), per number (3 a day), per IP (10 a day) and for the
+  whole platform (`SMS_BACKUP_DAILY_LIMIT`, 30). The platform limit is checked under a lock.
+  Unknown numbers get the same answers as known ones, so nothing reveals who is registered.
+- The Content-Security-Policy now also allows Google's reCAPTCHA and the Firebase sign-in
+  hosts, which the web SMS backup needs.
+
 ## Left as decisions or for later
 
 - **Payment method versus convenience fee.** The fee is worked out from the method the parent

@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, device, errorText, FormError } from '../lib/api';
+import { confirmBackupSms, sendBackupSms, smsBackupOn, smsErrorText } from '../lib/smsBackup';
 import { useSession } from '../lib/session';
 import { Button, Card, ErrorText, Field, H1, Muted, Screen } from '../lib/ui';
 
@@ -22,6 +23,18 @@ export default function SignIn() {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [canSms, setCanSms] = useState(false);
+  const [sms, setSms] = useState<Awaited<ReturnType<typeof sendBackupSms>> | null>(null);
+
+  // Offer an SMS if the WhatsApp code hasn't come after half a minute.
+  const otpFor = step.kind === 'otp' ? step.challengeId : null;
+  useEffect(() => {
+    setCanSms(false);
+    setSms(null);
+    if (!otpFor || !smsBackupOn) return;
+    const t = setTimeout(() => setCanSms(true), 30_000);
+    return () => clearTimeout(t);
+  }, [otpFor]);
 
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -29,7 +42,7 @@ export default function SignIn() {
     try {
       await fn();
     } catch (err) {
-      setError(errorText(err));
+      setError(smsErrorText(err) ?? errorText(err));
     } finally {
       setBusy(false);
     }
@@ -70,13 +83,25 @@ export default function SignIn() {
     run(async () => {
       const r = await api<Session | { next: 'set_credential'; credentialToken: string }>(
         'POST',
-        '/v1/auth/otp/verify',
-        { challengeId, code, ...(await device()) },
+        sms ? '/v1/auth/otp/verify-sms' : '/v1/auth/otp/verify',
+        sms
+          ? { challengeId, idToken: await confirmBackupSms(sms, code), ...(await device()) }
+          : { challengeId, code, ...(await device()) },
       );
       if ('credentialToken' in r) {
         setSecret('');
         setStep({ kind: 'set', credentialToken: r.credentialToken });
       } else await done(r);
+    });
+
+  const askSms = (challengeId: string) =>
+    run(async () => {
+      const { phoneNumber } = await api<{ phoneNumber: string }>('POST', '/v1/auth/otp/sms', {
+        challengeId,
+        ...(await device()),
+      });
+      setSms(await sendBackupSms(phoneNumber));
+      setCode('');
     });
 
   const setPin = (credentialToken: string) =>
@@ -134,8 +159,9 @@ export default function SignIn() {
         {step.kind === 'otp' && (
           <>
             <Muted>
-              We sent a 6-digit code on WhatsApp to {mobile}. Tap Copy code there, then paste it
-              here. No WhatsApp on this number? Ask the school office to add one that has it.
+              {sms
+                ? `We sent a 6-digit code by SMS to ${mobile}.`
+                : `We sent a 6-digit code on WhatsApp to ${mobile}. Tap Copy code there, then paste it here.`}
             </Muted>
             <Field
               label="Code"
@@ -150,6 +176,21 @@ export default function SignIn() {
               disabled={busy || code.length !== 6}
               onPress={() => void verify(step.challengeId)}
             />
+            {!sms &&
+              (canSms ? (
+                <Button
+                  kind="link"
+                  title="Not on WhatsApp? Send the code by SMS"
+                  disabled={busy}
+                  onPress={() => void askSms(step.challengeId)}
+                />
+              ) : (
+                <Muted>
+                  {smsBackupOn
+                    ? 'If the code does not come on WhatsApp, you can ask for an SMS in half a minute.'
+                    : 'No WhatsApp on this number? Ask the school office to add one that has it.'}
+                </Muted>
+              ))}
           </>
         )}
         {step.kind === 'set' && (

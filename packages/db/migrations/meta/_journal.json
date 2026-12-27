@@ -337,6 +337,13 @@
       "when": 1797768455982,
       "tag": "0047_payment_order_gateway_fee",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1798372404923,
+      "tag": "0048_sms_backup",
+      "breakpoints": true
     }
   ]
 }

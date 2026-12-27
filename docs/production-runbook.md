@@ -81,6 +81,7 @@ never pasted into chat.
 | `api.env`     | Database logins, AUTH_SECRET and DATA_KEY (two different values from `openssl rand -base64 48`), S3, WhatsApp (also sends sign-in codes), Razorpay and seller details. MSG91 stays empty until DLT |
 | `worker.env`  | Queue and platform logins, S3, messaging, Firebase key path                                                                                                                                        |
 | `migrate.env` | Schema owner login (used only while deploying)                                                                                                                                                     |
+| `web.env`     | Public Firebase settings for the web app's SMS backup (read while building)                                                                                                                        |
 | `backup.env`  | Read-only backup login and backup bucket                                                                                                                                                           |
 
 Put the Firebase service-account key at `/etc/attloc/firebase-service-account.json`, owned by
@@ -129,6 +130,31 @@ Before launch, in WhatsApp Manager for the Attloc number:
    wording, so it is usually approved within minutes.
 2. Put the number's ID and a System User token in `api.env` and `worker.env`.
 3. Sign in on the website with a new number and check the code arrives.
+
+### SMS backup (Firebase)
+
+If the WhatsApp code doesn't come within 30 seconds, people can ask for an SMS instead. Firebase
+sends it (about ₹6 each, and the first 10 a day are free). The API allows at most
+`SMS_BACKUP_DAILY_LIMIT` a day (30 to start) across the whole platform. When the limit turns
+someone away, it emails `ALERT_EMAIL` once that day. To raise the limit, change the number in
+`api.env` and run `systemctl restart attloc-api`; no new release is needed. The Super Admin
+overview shows today's count.
+
+These steps are for Mujeeb in the Firebase console (project attloc-e323b), when the live
+server is set up:
+
+1. Upgrade to the **Blaze** (pay-as-you-go) plan and add the card. In Google Cloud Billing, set
+   a budget alert of ₹500 a month.
+2. Authentication > Sign-in method: turn on **Phone**.
+3. Authentication > Settings > SMS region policy: allow **India only**.
+4. Authentication > Settings > Authorized domains: add **app.attloc.com**.
+5. Project settings > Your apps: add a **Web app**. Put its apiKey and appId in
+   `/etc/attloc/web.env` (`deploy/env/web.env.example`), then deploy.
+6. Android app (com.attloc.app): add the **SHA-256 fingerprint** of the app signing key, from
+   Play Console > App integrity, and the EAS upload key. Phone sign-in on Android needs it.
+7. Backstop on Google's side: in Google Cloud console > Identity Toolkit API > Quotas, if a
+   daily limit on SMS verification is offered, set it a little above the API's limit (for
+   example, 40). Then a mistake in our code still can't run up the bill.
 
 Meta limits a new business to 250 different people a day for messages it starts, sign-in
 codes included. Ask for the higher limit (2,000 a day) in WhatsApp Manager before schools go

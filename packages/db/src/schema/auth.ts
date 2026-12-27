@@ -101,3 +101,25 @@ export const otpChallenge = pgTable(
       .where(sql`${t.credentialTokenHash} is not null`),
   ],
 );
+
+/**
+ * Each sign-in code sent by SMS as the backup to WhatsApp (Firebase phone sign-in, chosen
+ * 27 Dec 2026). Google charges for every SMS sent, resends too, so every send is a row and
+ * the whole platform has a daily limit (SMS_BACKUP_DAILY_LIMIT).
+ */
+export const smsBackupSend = pgTable(
+  'sms_backup_send',
+  {
+    id: id(),
+    challengeId: uuid('challenge_id')
+      .notNull()
+      .references(() => otpChallenge.id),
+    mobile: text('mobile').notNull(),
+    ip: text('ip'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('sms_backup_send_created_idx').on(t.createdAt),
+    index('sms_backup_send_mobile_idx').on(t.mobile, t.createdAt),
+  ],
+);
