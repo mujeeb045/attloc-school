@@ -91,8 +91,9 @@ export function Staff({ canEdit, myMembershipId }: { canEdit: boolean; myMembers
         {canEdit && <Link to="/settings/staff/import">Import from Excel</Link>}
       </div>
       <div className="hint">
-        Staff with a role sign in with an SMS code to their mobile the first time, then their own
-        PIN. Drivers, ayahs and others without a login are kept as records for attendance and leave.
+        Staff with a role sign in with a WhatsApp code to their mobile the first time, then their
+        own PIN. Drivers, ayahs and others without a login are kept as records for attendance and
+        leave.
       </div>
       <div className="table-wrap">
         <table>

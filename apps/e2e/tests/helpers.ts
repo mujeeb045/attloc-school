@@ -133,3 +133,15 @@ export async function signInParent(page: Page, mobile: string) {
   await expect(page.getByText('Before you start')).toBeHidden();
   await expect(page.getByText('My children')).toBeVisible();
 }
+
+/** Sign out, then sign someone who already has a PIN back in on this browser. */
+export async function signInAgain(page: Page, mobile: string) {
+  await page.click('text=Sign out');
+  await page.waitForSelector('#mobile');
+  await page.fill('#mobile', mobile);
+  await page.click('button.primary');
+  await page.waitForSelector('#secret');
+  await page.fill('#secret', PIN);
+  await page.click('button.primary');
+  await page.waitForSelector('text=Sign out');
+}

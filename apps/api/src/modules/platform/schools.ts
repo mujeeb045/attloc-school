@@ -131,6 +131,7 @@ export async function platformSchoolRoutes(app: FastifyInstance) {
       convertedFromTrial: Number(conv?.paid ?? 0),
       mrrPaise,
       messagesThisMonth: Object.fromEntries(messages.map((m) => [m.channel, m.count])),
+      smsBackupToday: await app.smsBackupToday(),
     };
   });
 

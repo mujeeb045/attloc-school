@@ -1,7 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { ConfirmationResult } from 'firebase/auth';
 import { api, device, errorText, type VerifyResult } from '../api';
+import { confirmBackupSms, sendBackupSms, smsBackupOn, smsErrorText } from '../lib/smsBackup';
 
-/** Enter the 6-digit SMS code. Calls onVerified with what the server wants next. */
+/** How long to wait for WhatsApp before offering an SMS (the server waits 20 seconds). */
+const SMS_AFTER_SECONDS = 30;
+
+/** Enter the 6-digit code sent on WhatsApp. Calls onVerified with what the server wants next. */
 export function OtpStep(props: {
   challengeId: string;
   mobile: string;
@@ -11,6 +16,14 @@ export function OtpStep(props: {
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [canSms, setCanSms] = useState(false);
+  const [sms, setSms] = useState<ConfirmationResult | null>(null);
+
+  useEffect(() => {
+    if (!smsBackupOn) return;
+    const t = setTimeout(() => setCanSms(true), SMS_AFTER_SECONDS * 1000);
+    return () => clearTimeout(t);
+  }, []);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -18,14 +31,37 @@ export function OtpStep(props: {
     setError('');
     try {
       props.onVerified(
-        await api<VerifyResult>('POST', '/v1/auth/otp/verify', {
-          challengeId: props.challengeId,
-          code,
-          ...device(),
-        }),
+        sms
+          ? await api<VerifyResult>('POST', '/v1/auth/otp/verify-sms', {
+              challengeId: props.challengeId,
+              idToken: await confirmBackupSms(sms, code),
+              ...device(),
+            })
+          : await api<VerifyResult>('POST', '/v1/auth/otp/verify', {
+              challengeId: props.challengeId,
+              code,
+              ...device(),
+            }),
       );
     } catch (err) {
-      setError(errorText(err));
+      setError(smsErrorText(err) ?? errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendSms() {
+    setBusy(true);
+    setError('');
+    try {
+      const { phoneNumber } = await api<{ phoneNumber: string }>('POST', '/v1/auth/otp/sms', {
+        challengeId: props.challengeId,
+        ...device(),
+      });
+      setSms(await sendBackupSms(phoneNumber, 'sms-instead'));
+      setCode('');
+    } catch (err) {
+      setError(smsErrorText(err) ?? errorText(err));
     } finally {
       setBusy(false);
     }
@@ -35,10 +71,12 @@ export function OtpStep(props: {
     <form className="card" onSubmit={submit}>
       <h2>Enter the code</h2>
       <div className="hint">
-        We sent a 6-digit code by SMS to {props.mobile}. It works for 5 minutes.
+        {sms
+          ? `We sent a 6-digit code by SMS to ${props.mobile}.`
+          : `We sent a 6-digit code on WhatsApp to ${props.mobile}. It works for 5 minutes.`}
       </div>
       <div className="field">
-        <label htmlFor="otp">SMS code</label>
+        <label htmlFor="otp">{sms ? 'SMS code' : 'WhatsApp code'}</label>
         <input
           id="otp"
           inputMode="numeric"
@@ -62,6 +100,28 @@ export function OtpStep(props: {
           Check code
         </button>
       </div>
+      {!sms && (
+        <p className="hint">
+          {canSms ? (
+            <>
+              Not on WhatsApp, or the code hasn't come?{' '}
+              <button
+                type="button"
+                id="sms-instead"
+                className="link"
+                disabled={busy}
+                onClick={() => void sendSms()}
+              >
+                Send the code by SMS instead
+              </button>
+            </>
+          ) : smsBackupOn ? (
+            'If the code does not come on WhatsApp, you can ask for an SMS in half a minute.'
+          ) : (
+            'No WhatsApp on this number? Ask the school office to add a number that has WhatsApp.'
+          )}
+        </p>
+      )}
     </form>
   );
 }

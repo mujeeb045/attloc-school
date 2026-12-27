@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { registerOnlinePayments } from './online.js';
+import { registerUpiPayments } from './upi.js';
 import { registerPayments } from './payments.js';
 import { registerReports } from './reports.js';
 import { registerStructures } from './structures.js';
@@ -10,4 +11,5 @@ export async function feeRoutes(app: FastifyInstance): Promise<void> {
   registerPayments(app);
   registerReports(app);
   registerOnlinePayments(app);
+  registerUpiPayments(app);
 }

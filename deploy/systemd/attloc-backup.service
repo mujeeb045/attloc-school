@@ -1,0 +1,14 @@
+[Unit]
+Description=Attloc nightly database copy to S3 (NFR-08)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=attloc
+Group=attloc
+EnvironmentFile=/etc/attloc/backup.env
+ExecStart=/srv/attloc/app/deploy/backup-db.sh
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only

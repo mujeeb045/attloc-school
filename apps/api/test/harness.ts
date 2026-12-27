@@ -1,3 +1,4 @@
+import type { SmsBackupOptions } from '../src/modules/auth/service.js';
 import type { FastifyInstance } from 'fastify';
 import { createDb, createPool, school, schoolMembership, userAccount, type Db } from '@attloc/db';
 import { testDatabase } from '@attloc/db/testing';
@@ -22,7 +23,9 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise<Harness> {
+export async function startHarness(
+  opts: { realSignIn?: boolean; smsBackup?: SmsBackupOptions } = {},
+): Promise<Harness> {
   const otp = new MemoryOtpSender();
   const files = new MemoryFileStore();
   let offset = 0;
@@ -39,6 +42,9 @@ export async function startHarness(opts: { realSignIn?: boolean } = {}): Promise
     fileStore: files,
     secureCookies: false,
     now: () => new Date(Date.now() + offset),
+    ...(opts.smsBackup ? { smsBackup: opts.smsBackup } : {}),
+    // The gateway tests still cover Razorpay fee payment, switched off in production.
+    feesByGateway: true,
     ...(opts.realSignIn
       ? {}
       : {

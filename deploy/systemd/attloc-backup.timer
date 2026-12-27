@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Attloc database copy at 02:00 IST every night
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

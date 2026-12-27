@@ -12,7 +12,7 @@ import { registerErrorHandler } from './errors.js';
 import { sessionAuthenticate } from './modules/auth/authenticate.js';
 import type { OtpSender } from './modules/auth/otp-sender.js';
 import { authRoutes } from './modules/auth/routes.js';
-import { AuthService } from './modules/auth/service.js';
+import { AuthService, type SmsBackupOptions } from './modules/auth/service.js';
 import { setupModule } from './modules/setup/index.js';
 import { staffRoutes } from './modules/staff/routes.js';
 import { studentRoutes } from './modules/students/routes.js';
@@ -51,6 +51,18 @@ export interface AppDeps {
   /** Payment gateway; default from server settings (the test gateway until Razorpay keys). */
   gateway?: PaymentGateway;
   logLevel?: string;
+  /**
+   * Which proxies may set X-Forwarded-For (the caller's IP feeds the sign-in rate limits).
+   * Default: only a proxy on this machine (nginx), so callers cannot fake their IP.
+   */
+  trustProxy?: string | boolean;
+  /** Backup SMS for sign-in codes (Firebase) and its daily limit; off without a verifier. */
+  smsBackup?: SmsBackupOptions;
+  /**
+   * Parents paying fees through the payment gateway (Razorpay). Off at launch: parents pay
+   * the school's UPI ID directly (decided 27 Dec 2026). Attloc's own invoices still use it.
+   */
+  feesByGateway?: boolean;
 }
 
 declare module 'fastify' {
@@ -61,6 +73,8 @@ declare module 'fastify' {
     fileStore: FileStore;
     seller: Seller;
     gateway: PaymentGateway;
+    feesByGateway: boolean;
+    smsBackupToday: () => Promise<{ sent: number; limit: number; on: boolean }>;
   }
 }
 
@@ -85,7 +99,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       },
     },
     genReqId: () => crypto.randomUUID(),
-    trustProxy: true,
+    trustProxy: deps.trustProxy ?? 'loopback',
   });
 
   app.register(cookie);
@@ -108,8 +122,23 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.decorateRequest('auth', null);
   app.decorateRequest('session', null);
   registerErrorHandler(app);
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    // Answers hold personal data: browsers and proxies must not keep them unless a route says so.
+    if (!reply.hasHeader('cache-control')) reply.header('cache-control', 'no-store');
+  });
 
-  const authService = new AuthService(deps.platformDb, deps.otpSender, deps.authSecret, deps.now);
+  const authService = new AuthService(
+    deps.platformDb,
+    deps.otpSender,
+    deps.authSecret,
+    deps.now,
+    deps.smsBackup ?? {},
+  );
+  app.decorate('feesByGateway', deps.feesByGateway ?? false);
+  app.decorate('smsBackupToday', () => authService.smsBackupToday());
   const authenticate = deps.authenticate ?? sessionAuthenticate(authService);
   app.addHook('onRequest', async (req) => {
     req.auth = await authenticate(req);

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { formatRupees } from '@attloc/shared';
 import { api, errorText } from '../api';
 import { useSession } from '../session';
+import { UpiSettings } from './UpiPayments';
 
 /* School side of online fee payment (FR-FEE-10/11, CHG-19). */
 
@@ -12,6 +13,9 @@ interface Settings {
   gatewayAccountId: string | null;
   isPro: boolean;
   gateway: string;
+  feesByGateway: boolean;
+  upiId: string | null;
+  upiPayeeName: string | null;
 }
 
 const BEARER = {
@@ -33,6 +37,9 @@ export function OnlineFeeSettings() {
       .catch(() => undefined);
   }, []);
   if (!s) return null;
+  const upi = <UpiSettings upiId={s.upiId} payeeName={s.upiPayeeName} isPro={s.isPro} />;
+  // Card and net banking through the gateway are switched off at launch: UPI only.
+  if (!s.feesByGateway) return upi;
   async function save() {
     setError('');
     setSaved(false);
@@ -50,7 +57,8 @@ export function OnlineFeeSettings() {
   }
   return (
     <>
-      <h2 style={{ marginTop: 24 }}>Online fee payments</h2>
+      {upi}
+      <h2 style={{ marginTop: 24 }}>Card and net banking payments</h2>
       {!s.isPro && <div className="hint">Parents can pay online on Pro plans.</div>}
       {s.gateway === 'fake' && (
         <div className="notice">

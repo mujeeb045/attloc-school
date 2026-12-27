@@ -11,16 +11,19 @@ import {
   platformAdmin,
   school,
   schoolMembership,
+  smsBackupSend,
   sql,
   schoolSubscription,
   staffMember,
   startTrial,
   userAccount,
   type Db,
+  type SQL,
 } from '@attloc/db';
 import { newId } from '@attloc/shared';
 import { AppError } from '../../errors.js';
 import { todayIst } from '../fees/util.js';
+import type { PhoneTokenVerifier } from './firebase.js';
 import type { OtpSender } from './otp-sender.js';
 import {
   checkCredential,
@@ -43,8 +46,30 @@ const CREDENTIAL_TOKEN_MINUTES = 10;
 const OTP_RESEND_SECONDS = 30;
 const OTP_PER_MOBILE_PER_HOUR = 5;
 const OTP_PER_IP_PER_HOUR = 30;
+/** Cost guard against SMS pumping: new-school sign-ups text unknown numbers. */
+export const SIGNUP_OTP_PER_HOUR = 100;
 
 const DAY_MS = 86_400_000;
+const SMS_BACKUP_WAIT_SECONDS = 20;
+const SMS_BACKUP_PER_CHALLENGE = 2;
+const SMS_BACKUP_PER_MOBILE_PER_DAY = 3;
+const SMS_BACKUP_PER_IP_PER_DAY = 10;
+
+export interface SmsBackupOptions {
+  /** Checks Firebase phone sign-in tokens; without one the SMS backup is off. */
+  verifier?: PhoneTokenVerifier | undefined;
+  /** Most backup SMS a day across the whole platform (SMS_BACKUP_DAILY_LIMIT). */
+  dailyLimit?: number;
+  /** Called when someone is turned away because the daily limit is reached. */
+  onDailyLimit?: (limit: number) => void;
+}
+
+/** Midnight in India (IST, UTC+5:30) at the start of the day containing `now`. */
+function istDayStart(now: Date): Date {
+  const offset = 330 * MIN_MS;
+  const ist = now.getTime() + offset;
+  return new Date(ist - (ist % DAY_MS) - offset);
+}
 const MIN_MS = 60_000;
 
 export interface Device {
@@ -60,7 +85,8 @@ export interface Caller {
 }
 
 export type StartResult =
-  { next: 'pin' | 'password' } | { next: 'otp'; challengeId: string; expiresInSeconds: number };
+  | { next: 'pin' | 'password' }
+  | { next: 'otp'; challengeId: string; expiresInSeconds: number; via: 'whatsapp' | 'sms' };
 
 export interface RegistrationForm {
   schoolName: string;
@@ -94,6 +120,7 @@ export class AuthService {
     private readonly otp: OtpSender,
     private readonly secret: string,
     private readonly now: () => Date = () => new Date(),
+    private readonly backup: SmsBackupOptions = {},
   ) {}
 
   /** First step: which proof do we need from this number on this device? */
@@ -173,6 +200,16 @@ export class AuthService {
     if (!known || !sameHash(ch.codeHash, otpHash(this.secret, ch.id, code))) {
       throw wrongCode();
     }
+    return this.finishVerified(ch, device, caller);
+  }
+
+  /** What happens once the number is proven, by the WhatsApp code or the backup SMS. */
+  private async finishVerified(
+    ch: typeof otpChallenge.$inferSelect,
+    device: Device,
+    caller: Caller,
+  ): Promise<{ session: SessionResult } | { credentialToken: string }> {
+    const now = this.now();
     if (ch.purpose === 'signup') {
       return this.completeRegistration(ch, device, caller);
     }
@@ -198,6 +235,145 @@ export class AuthService {
       })
       .where(eq(otpChallenge.id, ch.id));
     return { credentialToken };
+  }
+
+  /**
+   * "Didn't get it on WhatsApp? Send by SMS": allow one Firebase SMS for an open sign-in
+   * challenge. Google charges for every SMS, so there are limits per challenge, number and IP,
+   * and one daily limit for the whole platform. Unknown numbers are treated the same as known
+   * ones (they count, but can never sign in), so the answer reveals nothing.
+   */
+  async smsBackupStart(
+    challengeId: string,
+    device: Device,
+    caller: Caller,
+  ): Promise<{ phoneNumber: string }> {
+    if (!this.backup.verifier) {
+      throw new AppError(
+        409,
+        'sms_unavailable',
+        'Codes by SMS are not available. Please use WhatsApp.',
+      );
+    }
+    const now = this.now();
+    const [ch] = await this.db.select().from(otpChallenge).where(eq(otpChallenge.id, challengeId));
+    if (
+      !ch ||
+      ch.verifiedAt ||
+      ch.usedAt ||
+      ch.expiresAt <= now ||
+      ch.deviceId !== device.deviceId ||
+      ch.purpose === 'confirm_change'
+    ) {
+      throw wrongCode();
+    }
+    if (now.getTime() - ch.createdAt.getTime() < SMS_BACKUP_WAIT_SECONDS * 1000) {
+      throw new AppError(
+        429,
+        'too_soon',
+        'Please give WhatsApp half a minute. If the code still has not come, try SMS.',
+      );
+    }
+    const dayStart = istDayStart(now);
+    const count = async (where: SQL | undefined) =>
+      (
+        (await this.db
+          .select({ n: sql<number>`count(*)::int` })
+          .from(smsBackupSend)
+          .where(where)) as [{ n: number }]
+      )[0].n;
+    const [forChallenge, forMobile, forIp] = await Promise.all([
+      count(eq(smsBackupSend.challengeId, ch.id)),
+      count(and(eq(smsBackupSend.mobile, ch.mobile), gt(smsBackupSend.createdAt, dayStart))),
+      count(and(eq(smsBackupSend.ip, caller.ip), gt(smsBackupSend.createdAt, dayStart))),
+    ]);
+    if (
+      forChallenge >= SMS_BACKUP_PER_CHALLENGE ||
+      forMobile >= SMS_BACKUP_PER_MOBILE_PER_DAY ||
+      forIp >= SMS_BACKUP_PER_IP_PER_DAY
+    ) {
+      throw new AppError(429, 'too_many', 'Too many SMS codes today. Please use WhatsApp.');
+    }
+    const limit = this.backup.dailyLimit ?? 30;
+    // One transaction with a lock, so two people at the limit can't both get through.
+    const ok = await this.db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('sms_backup_send'))`);
+      const [{ n }] = (await tx
+        .select({ n: sql<number>`count(*)::int` })
+        .from(smsBackupSend)
+        .where(gt(smsBackupSend.createdAt, dayStart))) as [{ n: number }];
+      if (n >= limit) return false;
+      await tx.insert(smsBackupSend).values({
+        id: newId(),
+        challengeId: ch.id,
+        mobile: ch.mobile,
+        ip: caller.ip,
+        createdAt: now,
+      });
+      // The SMS may take a minute: give the person time to type it.
+      await tx
+        .update(otpChallenge)
+        .set({ expiresAt: new Date(now.getTime() + OTP_MINUTES * 2 * MIN_MS) })
+        .where(eq(otpChallenge.id, ch.id));
+      return true;
+    });
+    if (!ok) {
+      this.backup.onDailyLimit?.(limit);
+      throw new AppError(
+        429,
+        'sms_busy',
+        'Codes by SMS are used up for today. Please use WhatsApp, or try SMS again tomorrow.',
+      );
+    }
+    return { phoneNumber: `+91${ch.mobile.replace(/^91(?=\d{10}$)/, '')}` };
+  }
+
+  /** Finish a sign-in with the Firebase token from the backup SMS instead of a code. */
+  async verifyBySms(
+    challengeId: string,
+    idToken: string,
+    device: Device,
+    caller: Caller,
+  ): Promise<{ session: SessionResult } | { credentialToken: string }> {
+    const verifier = this.backup.verifier;
+    if (!verifier) throw wrongCode();
+    const now = this.now();
+    const [ch] = await this.db.select().from(otpChallenge).where(eq(otpChallenge.id, challengeId));
+    if (
+      !ch ||
+      ch.verifiedAt ||
+      ch.usedAt ||
+      ch.expiresAt <= now ||
+      ch.deviceId !== device.deviceId ||
+      ch.purpose === 'confirm_change' ||
+      ch.attempts >= OTP_MAX_TRIES
+    ) {
+      throw wrongCode();
+    }
+    await this.db
+      .update(otpChallenge)
+      .set({ attempts: sql`${otpChallenge.attempts} + 1` })
+      .where(eq(otpChallenge.id, ch.id));
+    const [sent] = await this.db
+      .select({ id: smsBackupSend.id })
+      .from(smsBackupSend)
+      .where(eq(smsBackupSend.challengeId, ch.id))
+      .limit(1);
+    const phone = sent ? await verifier.verify(idToken) : null;
+    const known = ch.userId !== null || ch.purpose === 'signup';
+    if (!known || !phone || phone !== `+91${ch.mobile.replace(/^91(?=\d{10}$)/, '')}`) {
+      throw wrongCode();
+    }
+    return this.finishVerified(ch, device, caller);
+  }
+
+  /** Backup SMS sent today and the daily limit, for the Super Admin overview. */
+  async smsBackupToday(): Promise<{ sent: number; limit: number; on: boolean }> {
+    const [{ n }] = (await this.db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(smsBackupSend)
+      .where(gt(smsBackupSend.createdAt, istDayStart(this.now())))) as [{ n: number }];
+    return { sent: n, limit: this.backup.dailyLimit ?? 30, on: Boolean(this.backup.verifier) };
   }
 
   /** Send a signed-in person a code to confirm a sensitive change (Super Admin prices). */
@@ -553,6 +729,25 @@ export class AuthService {
     if (recent.length >= OTP_PER_MOBILE_PER_HOUR || ipCount >= OTP_PER_IP_PER_HOUR) {
       throw new AppError(429, 'too_many', 'Too many codes asked for. Please try again in an hour.');
     }
+    if (purpose === 'signup' && !userId) {
+      const [{ count: signups }] = (await this.db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(otpChallenge)
+        .where(
+          and(
+            eq(otpChallenge.purpose, 'signup'),
+            isNull(otpChallenge.userId),
+            gt(otpChallenge.createdAt, hourAgo),
+          ),
+        )) as [{ count: number }];
+      if (signups >= SIGNUP_OTP_PER_HOUR) {
+        throw new AppError(
+          429,
+          'busy',
+          'Too many schools are signing up right now. Please try again in an hour.',
+        );
+      }
+    }
 
     const code = newOtp();
     const expiresAt = new Date(now.getTime() + OTP_MINUTES * MIN_MS);
@@ -572,7 +767,7 @@ export class AuthService {
     // Unknown numbers get the same answer but no SMS: the reply does not reveal who is
     // registered, and we pay for no messages to strangers.
     if (userId || purpose === 'signup') await this.otp.send(mobile, code);
-    return { next: 'otp', challengeId: id, expiresInSeconds: OTP_MINUTES * 60 };
+    return { next: 'otp', challengeId: id, expiresInSeconds: OTP_MINUTES * 60, via: this.otp.via };
   }
 
   private async completeRegistration(

@@ -31,6 +31,7 @@ import { assertMine } from '../parent/routes.js';
 import { idParam, isoDate } from '../setup/common.js';
 import { recordFeePayment } from './payments.js';
 import { OFFICE } from './structures.js';
+import { upiAvailability } from './upi.js';
 import { todayIst } from './util.js';
 
 /*
@@ -49,6 +50,8 @@ async function settingsOf(tx: Tx, schoolId: string) {
     onlineOn: s?.onlineOn ?? false,
     feeBearer: s?.feeBearer ?? ('school' as const),
     gatewayAccountId: s?.gatewayAccountId ?? null,
+    upiId: s?.upiId ?? null,
+    upiPayeeName: s?.upiPayeeName ?? null,
   };
 }
 
@@ -63,6 +66,7 @@ async function availability(app: FastifyInstance, tx: Tx, schoolId: string) {
     };
   }
   if (
+    !app.feesByGateway ||
     app.gateway.name === 'none' ||
     !s.onlineOn ||
     (app.gateway.name !== 'fake' && !s.gatewayAccountId)
@@ -151,6 +155,7 @@ export function registerOnlinePayments(app: FastifyInstance) {
         ...(await settingsOf(tx, schoolId)),
         isPro: (await currentPlan(tx, schoolId, todayIst())).isPro,
         gateway: app.gateway.name,
+        feesByGateway: app.feesByGateway,
         ratesBps: GATEWAY_RATE_BPS,
       };
     }),
@@ -234,9 +239,12 @@ export function registerOnlinePayments(app: FastifyInstance) {
         .from(studentDue)
         .where(and(eq(studentDue.studentId, id), inArray(studentDue.status, ['open', 'part_paid'])))
         .orderBy(studentDue.dueOn);
+      const u = await upiAvailability(tx, auth.schoolId);
       return {
         available: a.ok,
         reason: a.ok ? null : a.reason,
+        /** Direct UPI to the school (the way parents pay at launch). */
+        upi: { available: u.ok, reason: u.ok ? null : u.reason, payeeName: u.s.payeeName },
         feeBearer: a.s.feeBearer,
         ratesBps: GATEWAY_RATE_BPS,
         dues: dues.map((d) => ({

@@ -1,0 +1,28 @@
+[Unit]
+Description=Attloc worker (scheduled jobs and messages)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=attloc
+Group=attloc
+WorkingDirectory=/srv/attloc/app/apps/worker
+EnvironmentFile=/etc/attloc/worker.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=always
+RestartSec=3
+# Hardening: no new privileges, read-only system, private /tmp.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/srv/attloc/app/apps/worker
+
+[Install]
+WantedBy=multi-user.target
