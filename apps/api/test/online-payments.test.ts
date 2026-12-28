@@ -143,11 +143,13 @@ describe('online fee payment (FR-FEE-10/11, CHG-19)', () => {
 
   it('charges cards a convenience fee when the school passes it on, but not UPI', () => {
     expect(convenienceFee(1_000_000, 'upi', 'parents_cards_only')).toBe(0);
-    expect(convenienceFee(1_000_000, 'card', 'parents_cards_only')).toBe(20_000);
+    expect(convenienceFee(1_000_000, 'card', 'parents_cards_only')).toBe(23_600);
     expect(convenienceFee(1_000_000, 'card', 'school')).toBe(0);
     // What the school covers is kept back from its transfer instead.
-    expect(schoolGatewayCharge(1_000_000, 'card', 'school')).toBe(20_000);
-    expect(schoolGatewayCharge(1_000_000, 'upi', 'school')).toBe(0);
+    expect(schoolGatewayCharge(1_000_000, 'card', 'school')).toBe(23_600);
+    expect(schoolGatewayCharge(1_000_000, 'upi', 'school')).toBe(23_600);
+    expect(schoolGatewayCharge(1_000_000, 'upi', 'parents_cards_only')).toBe(23_600);
+    expect(convenienceFee(1_000_000, 'upi', 'parents')).toBe(23_600);
     expect(schoolGatewayCharge(1_000_000, 'card', 'parents_cards_only')).toBe(0);
     expect(schoolGatewayCharge(1_000_000, 'card', 'parents')).toBe(0);
   });
@@ -162,8 +164,8 @@ describe('online fee payment (FR-FEE-10/11, CHG-19)', () => {
     const order = start.json();
     expect(order).toMatchObject({
       amountPaise: 1_000_000,
-      convenienceFeePaise: 20_000,
-      totalPaise: 1_020_000,
+      convenienceFeePaise: 23_600,
+      totalPaise: 1_023_600,
     });
     expect(order.checkout.gateway).toBe('fake');
 
@@ -194,7 +196,7 @@ describe('online fee payment (FR-FEE-10/11, CHG-19)', () => {
     expect(pays[0]).toMatchObject({
       mode: 'online',
       amountPaise: 1_000_000,
-      convenienceFeePaise: 20_000,
+      convenienceFeePaise: 23_600,
       reference: paid.paymentId,
     });
     expect((await dues())[0]!.status).toBe('paid');
@@ -208,7 +210,7 @@ describe('online fee payment (FR-FEE-10/11, CHG-19)', () => {
     expect(check[0]).toMatchObject({
       status: 'paid',
       studentName: 'Nikhil',
-      totalPaise: 1_020_000,
+      totalPaise: 1_023_600,
       gatewayFeePaise: 0,
     });
   });
