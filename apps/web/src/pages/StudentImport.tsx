@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, errorText } from '../api';
+import { useSession } from '../session';
 import {
   CheckHeadline,
   ErrorTable,
@@ -93,7 +94,11 @@ interface CheckResult extends CheckSummary {
 
 export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
   const navigate = useNavigate();
-  const sheet = useImportSheet(STUDENT_FIELDS);
+  const { me } = useSession();
+  const [fields] = useState(() =>
+    me?.identityNumbers ? STUDENT_FIELDS : STUDENT_FIELDS.filter((f) => f.key !== 'aadhaar'),
+  );
+  const sheet = useImportSheet(fields);
   const [result, setResult] = useState<CheckResult>();
   const [useSuggestion, setUseSuggestion] = useState<Record<string, boolean>>({});
   const [createMissing, setCreateMissing] = useState(isAdmin);
@@ -158,7 +163,7 @@ export function StudentImport({ isAdmin }: { isAdmin: boolean }) {
       {sheet.headers.length > 0 && (
         <>
           <MappingTable
-            fields={STUDENT_FIELDS}
+            fields={fields}
             sheet={sheet}
             onChange={(m) => {
               sheet.setMapping(m);

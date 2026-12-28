@@ -163,6 +163,8 @@ export interface Me {
   /** Attloc's own Super Admins only. */
   platformRole?: 'owner' | 'support' | null;
   currentSchoolId: string | null;
+  /** Aadhaar and APAAR fields; off until the legal check is done. */
+  identityNumbers?: boolean;
 }
 
 export type StartResult =

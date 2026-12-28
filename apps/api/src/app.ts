@@ -12,6 +12,7 @@ import { registerErrorHandler } from './errors.js';
 import { sessionAuthenticate } from './modules/auth/authenticate.js';
 import type { OtpSender } from './modules/auth/otp-sender.js';
 import { authRoutes } from './modules/auth/routes.js';
+import { hasIdentityNumber } from './identity.js';
 import { AuthService, type SmsBackupOptions } from './modules/auth/service.js';
 import { setupModule } from './modules/setup/index.js';
 import { staffRoutes } from './modules/staff/routes.js';
@@ -63,6 +64,12 @@ export interface AppDeps {
    * the school's UPI ID directly (decided 27 Dec 2026). Attloc's own invoices still use it.
    */
   feesByGateway?: boolean;
+  /**
+   * Aadhaar and APAAR numbers (and Aadhaar card scans). Off until the legal check is done:
+   * the Al Fatima pilot letter keeps them out (28 Dec 2026). The stored columns stay, so
+   * switching this on later needs no release.
+   */
+  identityNumbers?: boolean;
 }
 
 declare module 'fastify' {
@@ -74,6 +81,7 @@ declare module 'fastify' {
     seller: Seller;
     gateway: PaymentGateway;
     feesByGateway: boolean;
+    identityNumbers: boolean;
     smsBackupToday: () => Promise<{ sent: number; limit: number; on: boolean }>;
   }
 }
@@ -138,6 +146,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     deps.smsBackup ?? {},
   );
   app.decorate('feesByGateway', deps.feesByGateway ?? false);
+  app.decorate('identityNumbers', deps.identityNumbers ?? false);
+  if (!(deps.identityNumbers ?? false)) {
+    // One gate for every form, import and future route: no Aadhaar or APAAR number goes in.
+    app.addHook('preHandler', async (req, reply) => {
+      if (req.method === 'GET' || !hasIdentityNumber(req.body)) return;
+      return reply.code(400).send({
+        error: 'identity_off',
+        message: 'Aadhaar and APAAR numbers are switched off for now. Leave them blank.',
+      });
+    });
+  }
   app.decorate('smsBackupToday', () => authService.smsBackupToday());
   const authenticate = deps.authenticate ?? sessionAuthenticate(authService);
   app.addHook('onRequest', async (req) => {

@@ -5,6 +5,7 @@ import { StudentDocuments } from './StudentDocuments';
 import { StudentFees } from './Fees';
 import { StudentLeave } from './Leave';
 import { api, errorText, type AcademicYear, type SchoolClass, type Section } from '../api';
+import { useSession } from '../session';
 
 /* Students: list and search, add a student, and the student profile (WBS 1.4.3). */
 
@@ -251,6 +252,7 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
   ]);
   const [mainContact, setMainContact] = useState(0);
   const [more, setMore] = useState(false);
+  const identityOn = useSession().me?.identityNumbers ?? false;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -541,21 +543,25 @@ export function AddStudent({ isAdmin }: { isAdmin: boolean }) {
 
       <div>
         <button type="button" className="link" onClick={() => setMore(!more)}>
-          {more ? '− Hide more details' : '+ More details (Aadhaar, blood group, previous school)'}
+          {more
+            ? '− Hide more details'
+            : `+ More details (${identityOn ? 'Aadhaar, ' : ''}blood group, previous school)`}
         </button>
       </div>
       {more && (
         <div className="row">
-          <div className="field">
-            <label htmlFor="aadhaar">Aadhaar (optional)</label>
-            <input
-              id="aadhaar"
-              inputMode="numeric"
-              autoComplete="off"
-              value={f.aadhaar}
-              onChange={set('aadhaar')}
-            />
-          </div>
+          {identityOn && (
+            <div className="field">
+              <label htmlFor="aadhaar">Aadhaar (optional)</label>
+              <input
+                id="aadhaar"
+                inputMode="numeric"
+                autoComplete="off"
+                value={f.aadhaar}
+                onChange={set('aadhaar')}
+              />
+            </div>
+          )}
           <div className="field">
             <label htmlFor="blood">Blood group</label>
             <select id="blood" value={f.bloodGroup} onChange={set('bloodGroup')}>

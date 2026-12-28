@@ -37,6 +37,7 @@ const envSchema = z
      */
     /** "on" lets parents pay fees through Razorpay. Off at launch (direct UPI instead). */
     FEES_BY_GATEWAY: z.enum(['on', 'off']).default('off'),
+    IDENTITY_NUMBERS: z.enum(['on', 'off']).default('off'),
     FIREBASE_PROJECT_ID: z.string().default(''),
     SMS_BACKUP_DAILY_LIMIT: z.coerce.number().int().min(0).default(30),
     /** Where alerts go (the SMS backup's daily limit is reached). Needs EMAIL_FROM in SES. */

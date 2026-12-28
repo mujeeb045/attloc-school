@@ -17,6 +17,7 @@ import { newId } from '@attloc/shared';
 import { ADMIN, authOf, requireRole } from '../../auth.js';
 import { audit, inSchool, stamp } from '../../context.js';
 import { AppError, badRequest, notFound } from '../../errors.js';
+import { isIdentityPaper } from '../../identity.js';
 import { idParam, isoDate, name } from '../setup/common.js';
 
 /*
@@ -97,12 +98,21 @@ export function registerDocuments(app: FastifyInstance) {
     (_req, body, done) => done(null, body),
   );
 
-  app.get('/document-types', { preHandler: OFFICE }, (req) =>
-    inSchool(app, req, (tx) => listTypes(tx, req)),
+  /** Aadhaar card papers are hidden and refused while identity numbers are off. */
+  const allowed = (typeName: string) => app.identityNumbers || !isIdentityPaper(typeName);
+  const refuseIdentityPaper = (typeName: string) => {
+    if (!allowed(typeName)) {
+      throw new AppError(400, 'identity_off', 'Aadhaar papers are switched off for now.');
+    }
+  };
+
+  app.get('/document-types', { preHandler: OFFICE }, async (req) =>
+    (await inSchool(app, req, (tx) => listTypes(tx, req))).filter((t) => allowed(t.name)),
   );
 
   app.post('/document-types', { preHandler: requireRole(ADMIN) }, async (req, reply) => {
     const input = typeInput.parse(req.body);
+    refuseIdentityPaper(input.name);
     const row = await inSchool(app, req, async (tx) => {
       const types = await listTypes(tx, req);
       const [created] = await tx
@@ -123,6 +133,7 @@ export function registerDocuments(app: FastifyInstance) {
   app.patch('/document-types/:id', { preHandler: requireRole(ADMIN) }, async (req) => {
     const { id } = idParam.parse(req.params);
     const input = typeUpdate.parse(req.body);
+    if (input.name) refuseIdentityPaper(input.name);
     return inSchool(app, req, async (tx) => {
       const [row] = await tx
         .update(admissionDocumentType)
@@ -167,12 +178,14 @@ export function registerDocuments(app: FastifyInstance) {
           or(eq(admissionDocumentType.status, 'active'), sql`${studentDocument.id} is not null`),
         )
         .orderBy(asc(admissionDocumentType.sortOrder));
-      return rows.map((r) => ({
-        ...r,
-        received: r.received ?? false,
-        hasFile: r.fileMime !== null,
-        canOpen: r.fileMime !== null && (!r.isSensitive || isAdmin),
-      }));
+      return rows
+        .filter((r) => allowed(r.name))
+        .map((r) => ({
+          ...r,
+          received: r.received ?? false,
+          hasFile: r.fileMime !== null,
+          canOpen: r.fileMime !== null && (!r.isSensitive || isAdmin),
+        }));
     });
   });
 
@@ -186,10 +199,11 @@ export function registerDocuments(app: FastifyInstance) {
     const [s] = await tx.select({ id: student.id }).from(student).where(eq(student.id, studentId));
     if (!s) throw notFound('Student');
     const [t] = await tx
-      .select({ id: admissionDocumentType.id })
+      .select({ id: admissionDocumentType.id, name: admissionDocumentType.name })
       .from(admissionDocumentType)
       .where(eq(admissionDocumentType.id, typeId));
     if (!t) throw notFound('Document type');
+    refuseIdentityPaper(t.name);
     await tx
       .insert(studentDocument)
       .values({
@@ -236,6 +250,16 @@ export function registerDocuments(app: FastifyInstance) {
     const rawName = req.headers['x-file-name'];
     const fileName = typeof rawName === 'string' ? decodeURIComponent(rawName).slice(0, 120) : null;
     const auth = authOf(req);
+    if (!app.identityNumbers) {
+      // Check before the scan is stored, not only inside the transaction.
+      const [t] = await inSchool(app, req, (tx) =>
+        tx
+          .select({ name: admissionDocumentType.name })
+          .from(admissionDocumentType)
+          .where(eq(admissionDocumentType.id, typeId)),
+      );
+      if (t) refuseIdentityPaper(t.name);
+    }
     const fileId = newId();
     const key = `${auth.schoolId}/student-documents/${fileId}`;
     await app.fileStore.put(key, app.cipher.encryptBytes(bytes));

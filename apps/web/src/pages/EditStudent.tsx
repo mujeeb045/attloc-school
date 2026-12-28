@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api, errorText } from '../api';
+import { useSession } from '../session';
 import type { StudentProfile } from './Students';
 
 /* Edit a student's details from the profile (FR-STU-01). Office only. */
@@ -13,6 +14,7 @@ export function EditStudent({
   onSaved: (next: StudentProfile) => void;
   onCancel: () => void;
 }) {
+  const identityOn = useSession().me?.identityNumbers ?? false;
   const [f, setF] = useState({
     admissionNo: s.admissionNo,
     firstName: s.firstName,
@@ -103,19 +105,21 @@ export function EditStudent({
               ))}
             </select>
           </div>
-          <div className="field">
-            <label htmlFor="eaadhaar">
-              New Aadhaar no. {s.sensitive.aadhaar ? `(now ${s.sensitive.aadhaar})` : ''}
-            </label>
-            <input
-              id="eaadhaar"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="Leave blank to keep"
-              value={f.aadhaar}
-              onChange={set('aadhaar')}
-            />
-          </div>
+          {identityOn && (
+            <div className="field">
+              <label htmlFor="eaadhaar">
+                New Aadhaar no. {s.sensitive.aadhaar ? `(now ${s.sensitive.aadhaar})` : ''}
+              </label>
+              <input
+                id="eaadhaar"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="Leave blank to keep"
+                value={f.aadhaar}
+                onChange={set('aadhaar')}
+              />
+            </div>
+          )}
           <div className="field" style={{ flex: 2 }}>
             <label htmlFor="eprev">Previous school</label>
             <input id="eprev" value={f.previousSchool} onChange={set('previousSchool')} />

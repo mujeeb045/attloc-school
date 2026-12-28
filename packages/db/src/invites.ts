@@ -41,8 +41,15 @@ async function settingsFor(db: Q, schoolId: string) {
 }
 
 /**
- * Bring the invitation list up to date: a row for every parent number of a current student
- * whose login has not been used yet (sent at once, or held if the school chose that), and
+ * A parent gets invitations only after a recorded, not withdrawn WhatsApp opt-in for one of
+ * their children (28 Dec 2026, from the legal research: no WhatsApp without consent).
+ */
+const whatsappOptIn = (guardianId: unknown) =>
+  sql`exists (select 1 from consent_record c where c.guardian_id = ${guardianId} and c.purpose = 'whatsapp' and c.withdrawn_at is null)`;
+
+/**
+ * Bring the invitation list up to date: a row for every opted-in parent number of a current
+ * student whose login has not been used yet (sent at once, or held if the school chose that), and
  * parents who have since signed in marked joined.
  */
 export async function syncInvites(db: Q, today: string, schoolId?: string): Promise<number> {
@@ -68,6 +75,7 @@ export async function syncInvites(db: Q, today: string, schoolId?: string): Prom
         eq(schoolMembership.status, 'invited'),
         schoolId ? eq(guardian.schoolId, schoolId) : undefined,
         sql`not exists (select 1 from app_invite i where i.guardian_id = ${guardian.id})`,
+        whatsappOptIn(guardian.id),
       ),
     );
   const settings = new Map<string, { on: boolean; onAdd: boolean }>();
@@ -116,6 +124,8 @@ export async function queueInvites(
       and(
         eq(appInvite.status, 'inviting'),
         lte(appInvite.nextOn, today),
+        // Checked again at sending time, in case the opt-in was withdrawn.
+        whatsappOptIn(appInvite.guardianId),
         schoolId ? eq(appInvite.schoolId, schoolId) : undefined,
       ),
     );
