@@ -2,9 +2,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   and,
   appInvite,
+  consentRecord,
   eq,
   guardian,
   logProviders,
+  sql,
   message,
   queueInvites,
   schoolMembership,
@@ -31,7 +33,30 @@ const call = (who: Auth | null, method: string, url: string, payload?: object) =
     ...(payload ? { payload } : {}),
   });
 let mobile = 9844400000 + Math.floor(Math.random() * 9000) * 10;
-const addStudent = async (name: string) => {
+/** Parents get invitations only after a recorded WhatsApp opt-in. */
+const optIn = async (studentId: string) => {
+  const gs = await h.platform
+    .select({ id: guardian.id, userId: guardian.userId })
+    .from(guardian)
+    .where(
+      and(
+        eq(guardian.schoolId, admin.schoolId),
+        sql`${guardian.id} in (select guardian_id from student_guardian where student_id = ${studentId})`,
+      ),
+    );
+  for (const g of gs) {
+    await h.platform.insert(consentRecord).values({
+      schoolId: admin.schoolId,
+      guardianId: g.id,
+      studentId,
+      userId: g.userId!,
+      noticeVersion: '2026-12-draft',
+      purpose: 'whatsapp',
+      method: 'in_app',
+    });
+  }
+};
+const addStudent = async (name: string, withOptIn = true) => {
   const r = await call(admin, 'POST', '/students', {
     firstName: name,
     admittedOn: '2030-06-01',
@@ -42,7 +67,9 @@ const addStudent = async (name: string) => {
     ],
   });
   expect(r.statusCode).toBe(201);
-  return r.json().id as string;
+  const id = r.json().id as string;
+  if (withOptIn) await optIn(id);
+  return id;
 };
 const invitesOf = () =>
   h.platform
@@ -163,5 +190,12 @@ describe('app install invitations (FR-NOT-11)', () => {
       (await call(null, 'POST', '/public/invites/stop', { token: 'not-a-real-token-xx' }))
         .statusCode,
     ).toBe(404);
+  });
+
+  it('sends nothing to parents with no WhatsApp opt-in', async () => {
+    await addStudent('Ravi', false);
+    await run(addDays(TODAY, 1));
+    expect((await invitesOf()).filter((r) => r.name.startsWith('Ravi'))).toEqual([]);
+    expect((await inviteMessages()).filter((m) => m.body.includes('Ravi'))).toEqual([]);
   });
 });

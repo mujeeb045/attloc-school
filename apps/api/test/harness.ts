@@ -24,7 +24,7 @@ export interface Harness {
 }
 
 export async function startHarness(
-  opts: { realSignIn?: boolean; smsBackup?: SmsBackupOptions } = {},
+  opts: { realSignIn?: boolean; smsBackup?: SmsBackupOptions; identityNumbers?: boolean } = {},
 ): Promise<Harness> {
   const otp = new MemoryOtpSender();
   const files = new MemoryFileStore();
@@ -45,6 +45,7 @@ export async function startHarness(
     ...(opts.smsBackup ? { smsBackup: opts.smsBackup } : {}),
     // The gateway tests still cover Razorpay fee payment, switched off in production.
     feesByGateway: true,
+    identityNumbers: opts.identityNumbers ?? true,
     ...(opts.realSignIn
       ? {}
       : {

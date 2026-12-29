@@ -220,7 +220,13 @@ export function authRoutes(service: AuthService, opts: { secureCookies: boolean 
         service.memberships(s.userId),
         service.platformRole(s.userId),
       ]);
-      return { user, memberships, platformRole, currentSchoolId: req.auth?.schoolId ?? null };
+      return {
+        user,
+        memberships,
+        platformRole,
+        currentSchoolId: req.auth?.schoolId ?? null,
+        identityNumbers: app.identityNumbers,
+      };
     });
   };
 }

@@ -76,6 +76,7 @@ const app = buildApp({
   logLevel: config.LOG_LEVEL,
   trustProxy: config.TRUST_PROXY,
   feesByGateway: config.FEES_BY_GATEWAY === 'on',
+  identityNumbers: config.IDENTITY_NUMBERS === 'on',
   smsBackup: {
     verifier: config.FIREBASE_PROJECT_ID
       ? new FirebasePhoneVerifier(config.FIREBASE_PROJECT_ID)

@@ -50,6 +50,18 @@ window for code that changes after this date.
 - The Content-Security-Policy now also allows Google's reCAPTCHA and the Firebase sign-in
   hosts, which the web SMS backup needs.
 
+## Added 28 Dec: privacy gaps before the pilot
+
+- Aadhaar and APAAR numbers are switched off (`IDENTITY_NUMBERS=off`, the default). The API
+  refuses any request that carries one, wherever it sits in the body, so forms, the Excel
+  import and future routes are covered by one check. Aadhaar card papers are hidden from the
+  document checklist and their scans are refused. The web hides the fields. The columns stay,
+  so the lawyer's answer can switch them back on without a release.
+- App invitations on WhatsApp go only to parents with a recorded, not withdrawn WhatsApp
+  opt-in, checked when the invitation is made and again when it is sent. Today an opt-in is
+  recorded only when the parent signs in, so no invitations go out until there is another way
+  to record one (for example the office ticking it from the signed admission form).
+
 ## Left as decisions or for later
 
 - **Payment method versus convenience fee.** The fee is worked out from the method the parent
