@@ -43,7 +43,7 @@ interface PlanInfo {
 const PRO_FEATURES = [
   'Automatic absence alerts and fee reminders',
   'WhatsApp, SMS backup and email, with a monthly bundle of message credits',
-  'Online fee payment by parents (UPI, cards)',
+  'Online fee payment by parents (UPI)',
 ];
 
 /** Settings > Plan and billing: the school's plan, its student limit and Pro prices (FR-BIL-01). */
@@ -51,6 +51,7 @@ export function PlanPage() {
   const [info, setInfo] = useState<PlanInfo | null>(null);
   const [invoices, setInvoices] = useState<InvoiceData[]>([]);
   const [error, setError] = useState('');
+  const [payError, setPayError] = useState('');
   const [ordered, setOrdered] = useState('');
   const isAdmin = useSession().roles.includes('admin');
   const load = () => {
@@ -81,7 +82,7 @@ export function PlanPage() {
     }
   }
   async function payInvoice(id: string) {
-    setError('');
+    setPayError('');
     try {
       const s = await api<{
         paymentId: string;
@@ -93,22 +94,33 @@ export function PlanPage() {
         return;
       }
       openGatewayCheckout(s.checkout, s.totalPaise, async (p) => {
-        await api('POST', '/v1/billing/payments/confirm', {
-          paymentId: s.paymentId,
-          gatewayPaymentId: p.id,
-          signature: p.signature,
-        });
+        try {
+          await api('POST', '/v1/billing/payments/confirm', {
+            paymentId: s.paymentId,
+            gatewayPaymentId: p.id,
+            signature: p.signature,
+          });
+        } catch {
+          // The money has moved; Razorpay's own message to the server settles the invoice.
+          setPayError(
+            `Your payment went through (reference ${p.id}), but this page could not confirm it. ` +
+              'Please do not pay again. Refresh in a few minutes, and contact Attloc if the invoice still shows as unpaid.',
+          );
+          return;
+        }
         load();
       });
     } catch (err) {
-      setError(errorText(err));
+      setPayError(errorText(err));
     }
   }
   async function order(packId: string) {
     setError('');
     try {
       const inv = await api<InvoiceData>('POST', `/v1/billing/credit-packs/${packId}/order`);
-      setOrdered(inv.invoiceNo);
+      setOrdered(
+        `Invoice ${inv.invoiceNo} is ready below. The credits arrive as soon as Attloc receives the payment.`,
+      );
       load();
     } catch (err) {
       setError(errorText(err));
@@ -144,7 +156,7 @@ export function PlanPage() {
         </div>
       )}
       {current.status === 'active' && current.endsOn && (
-        <div className="hint">Paid until {formatDate(current.endsOn)}.</div>
+        <div className="hint">Runs until {formatDate(current.endsOn)}.</div>
       )}
       {current.status === 'free' && (
         <div className="hint">
@@ -189,21 +201,14 @@ export function PlanPage() {
               ))}
             </ul>
           )}
-          {ordered && (
-            <div className="notice" role="status">
-              Invoice {ordered} is ready below. The credits arrive as soon as Attloc receives the
-              payment.
-            </div>
-          )}
-          {error && <div className="error">{error}</div>}
         </>
       )}
-      {!current.isPro && ordered && (
+      {ordered && (
         <div className="notice" role="status">
           {ordered}
         </div>
       )}
-      {!current.isPro && error && <div className="error">{error}</div>}
+      {error && <div className="error">{error}</div>}
 
       <OnlineFeeSettings />
 
@@ -277,6 +282,11 @@ export function PlanPage() {
       {invoices.length > 0 && (
         <>
           <h2>Invoices from Attloc</h2>
+          {payError && (
+            <div className="error" role="alert">
+              {payError}
+            </div>
+          )}
           <table>
             <thead>
               <tr>
